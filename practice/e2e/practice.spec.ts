@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test';
+import { draw, load, reference, toScreen } from './helpers';
+
+const graded = '#g-ink path.ok, #g-ink path.close, #g-ink path.wrong';
+
+test('writing 人 correctly keeps the ink and shows the overlay', async ({ page }) => {
+  await load(page, '人');
+  const R = reference('人');
+  for (const s of R.strokes) await draw(page, s.median);
+  await expect(page.locator('#g-ink path.ok, #g-ink path.close')).toHaveCount(2);
+  await expect(page.locator('#g-overlay')).toBeVisible();
+  await expect(page.locator('#g-overlay path').first()).toBeAttached();
+});
+
+test('a reversed stroke fades and says why', async ({ page }) => {
+  await load(page, '人');
+  await draw(page, [...reference('人').strokes[0]!.median].reverse());
+  await expect(page.locator('#g-ink path.fading')).toHaveCount(1);
+  await expect(page.locator('#g-notes')).toContainText('Wrong direction');
+});
+
+test('Review Focus 3: bad character input is explained and the page keeps working', async ({ page }) => {
+  await load(page, '人');
+  for (const bad of ['A', '', '學學', '𠀀']) {
+    await page.locator('#char-input').fill(bad);
+    await page.locator('#char-input').press('Enter');
+    await expect(page.locator('#message')).toContainText('Type a single Chinese character from the dataset');
+  }
+  await draw(page, reference('人').strokes[0]!.median);
+  await expect(page.locator('#g-ink path.ok, #g-ink path.close')).toHaveCount(1);
+});
+
+test('Review Focus 2: a second finger is ignored mid-stroke', async ({ page }) => {
+  await load(page, '人');
+  const m = reference('人').strokes[0]!.median;
+  await draw(page, m.slice(0, 2), { release: false });
+  const p = await toScreen(page, { x: 800, y: 800 });
+  await page.dispatchEvent('svg#surface', 'pointerdown',
+    { pointerId: 7, pointerType: 'touch', isPrimary: false, clientX: p.x, clientY: p.y, button: 0, buttons: 1 });
+  const end = await toScreen(page, m[m.length - 1]!);
+  await page.mouse.move(end.x, end.y, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.locator('#g-ink path')).toHaveCount(1);
+});
+
+test('Review Focus 2: a cancelled pointer ends and grades the stroke', async ({ page }) => {
+  await load(page, '人');
+  await draw(page, reference('人').strokes[0]!.median, { release: false });
+  await page.dispatchEvent('svg#surface', 'pointercancel', { pointerId: 1, pointerType: 'mouse', isPrimary: true });
+  await page.mouse.up();
+  await expect(page.locator(graded)).toHaveCount(1);
+});
+
+test('Review Focus 4: resizing mid-character keeps strokes aligned', async ({ page }) => {
+  await load(page, '人');
+  const R = reference('人');
+  await draw(page, R.strokes[0]!.median);
+  await page.setViewportSize({ width: 500, height: 900 });
+  await draw(page, R.strokes[1]!.median);
+  await expect(page.locator('#g-ink path.ok, #g-ink path.close')).toHaveCount(2);
+});

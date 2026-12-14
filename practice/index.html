@@ -2,10 +2,59 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <title>Hanzi practice</title>
+    <link rel="stylesheet" href="/src/page/style.css" />
   </head>
   <body>
+    <header class="controls">
+      <form id="char-form" autocomplete="off">
+        <input id="char-input" lang="zh" placeholder="字" aria-label="Character" />
+        <button type="submit">Go</button>
+      </form>
+      <button id="random" type="button">Random</button>
+      <select id="mode" aria-label="Mode">
+        <option value="guided">Guided</option>
+        <option value="free">Free</option>
+      </select>
+      <label class="strictness">Strictness
+        <input id="strictness" type="range" min="0" max="1" step="0.05" value="0.5" />
+      </label>
+      <label><input id="outline" type="checkbox" /> Outline</label>
+    </header>
+
+    <main>
+      <svg id="surface" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+        <g id="g-grid">
+          <rect x="4" y="4" width="1016" height="1016" />
+          <line x1="512" y1="4" x2="512" y2="1020" />
+          <line x1="4" y1="512" x2="1020" y2="512" />
+        </g>
+        <g id="g-outline"></g>
+        <g id="g-overlay"></g>
+        <g id="g-ink"></g>
+        <g id="g-hint"></g>
+        <g id="g-notes"></g>
+      </svg>
+      <p id="message" role="status"></p>
+      <div class="actions">
+        <button id="hint" type="button">Hint</button>
+        <button id="done" type="button" hidden>Done</button>
+        <button id="replay" type="button" hidden>Replay</button>
+        <button id="retry" type="button">Retry</button>
+        <button id="next" type="button">Next</button>
+      </div>
+      <div class="actions secondary">
+        <button id="debug-toggle" type="button">Debug</button>
+        <button id="save-attempt" type="button">Save attempt</button>
+        <button id="flag" type="button">Flag this character</button>
+        <span id="flag-box" hidden>
+          <input id="flag-note" placeholder="What looks wrong?" />
+          <button id="flag-confirm" type="button">Flag</button>
+        </span>
+      </div>
+      <section id="debug" hidden></section>
+    </main>
     <script type="module" src="/src/page/main.ts"></script>
   </body>
 </html>
