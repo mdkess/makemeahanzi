@@ -1,13 +1,13 @@
 // The practice page: choose a character, write it, see how the grader judges each stroke.
 import {
-  characterNotes, gradeGuidedStroke, hintPath, IDENTITY, PRIORITY, startGuided,
-  type Feedback, type GuidedState, type Reference, type Severity, type StrokeGrade, type TimedPoint,
+  characterNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, PRIORITY, startGuided, text,
+  type Feedback, type Frame, type GuidedState, type Reference, type Severity, type StrokeGrade, type TimedPoint,
 } from '../grader/index';
 import { downloadAttempt } from './attempt';
 import { flag, loadCharacter, randomCharacter } from './data';
 import { renderDebug } from './debug';
 import { buzz } from './haptics';
-import { clear, drawOutlines, fadeOut, flashHint, setSeverity, showNote, showOverlay } from './render';
+import { animateReplay, clear, drawOutlines, fadeOut, flashHint, setSeverity, showNote, showOverlay } from './render';
 import { attachSurface } from './surface';
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -38,6 +38,7 @@ const state = {
   guided: null as GuidedState | null,
   drawn: [] as Drawn[],
   finished: false,
+  freeFrame: null as Frame | null,
   lastChecks: [] as StrokeGrade['checks'],
   loadToken: 0,
 };
@@ -56,6 +57,7 @@ function reset(): void {
   for (const group of [g.overlay, g.ink, g.hint, g.notes]) clear(group);
   state.drawn = [];
   state.finished = false;
+  state.freeFrame = null;
   state.lastChecks = [];
   state.guided = ref ? startGuided(ref) : null;
   ui.done.hidden = state.mode !== 'free';
@@ -134,11 +136,51 @@ function onStroke(points: TimedPoint[], path: SVGPathElement): void {
   }
 }
 
+/** Free mode: grade everything written so far. */
+function gradeAll(): void {
+  const { ref } = state;
+  if (!ref || state.finished || state.drawn.length === 0) return;
+  const res = gradeFree(ref, state.drawn.map((d) => d.points), { strictness: strictness() });
+  clear(g.notes);
+  state.drawn.forEach((d, u) => {
+    const grade = res.grades[u] ?? null;
+    d.grade = grade;
+    if (!grade) return;
+    setSeverity(d.path, grade.severity);
+    if (grade.feedback) showNote(g.notes, grade.feedback);
+  });
+  const worst = res.grades.some((gr) => gr?.severity === 'wrong') ? 'wrong'
+    : res.grades.some((gr) => gr?.severity === 'close') ? 'close' : 'ok';
+  buzz(worst);
+  state.finished = true;
+  state.freeFrame = res.frame;
+  state.lastChecks = res.grades.flatMap((gr) => gr?.checks ?? []);
+  showOverlay(g.overlay, ref, res.frame);
+  const lines = [
+    ...res.orderIssues.map((f) => f.text),
+    ...res.missing.map((r) => text('missing', { n: r + 1 })),
+    ...(res.extra.length ? [text('extra')] : []),
+    ...res.notes.map((f) => f.text),
+  ];
+  say(lines.length ? lines.join(' · ') : worst === 'ok' ? `${ref.character} — nicely done` : `${ref.character} — see the notes`);
+  ui.done.hidden = true;
+  ui.replay.hidden = false;
+  updateDebug();
+}
+
+/** Replays the learner's strokes in the order drawn, then the reference strokes in the correct order. */
+function replay(): void {
+  const { ref } = state;
+  if (!ref) return;
+  const frame = state.freeFrame ?? state.guided?.frame ?? IDENTITY;
+  animateReplay(g.ink, g.hint, state.drawn.map((d) => d.path), ref.strokes.map((s) => mapStroke(frame, s.median, 'toUser')));
+}
+
 function updateDebug(): void {
   if (ui.debug.hidden) return;
   renderDebug(ui.debug, {
     checks: state.lastChecks,
-    frame: state.guided?.frame ?? IDENTITY,
+    frame: state.freeFrame ?? state.guided?.frame ?? IDENTITY,
     frameTrusted: state.guided?.frameTrusted ?? false,
     strokes: state.drawn.map((d) => ({
       grader: d.grade?.severity ?? 'ok', label: d.label ?? d.grade?.severity ?? 'ok', message: d.grade?.feedback?.text ?? '',
@@ -157,6 +199,8 @@ ui.outline.addEventListener('change', () => {
   if (state.ref && ui.outline.checked) drawOutlines(g.outline, state.ref.outlines, IDENTITY);
   else clear(g.outline);
 });
+ui.done.addEventListener('click', gradeAll);
+ui.replay.addEventListener('click', replay);
 ui.hint.addEventListener('click', () => {
   if (state.guided && !state.finished) flashHint(g.hint, hintPath(state.guided));
 });

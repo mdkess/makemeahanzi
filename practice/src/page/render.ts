@@ -80,3 +80,31 @@ export function flashHint(g: SVGGElement, points: Point[]): void {
 export function showOverlay(g: SVGGElement, ref: Reference, frame: Frame): void {
   drawOutlines(g, ref.outlines, frame);
 }
+
+const REPLAY_STROKE_MS = 400;
+
+/**
+ * Redraws the learner's strokes one by one in the order they were written, then draws the reference
+ * strokes (already placed in the learner's frame) in the correct order, in the hint layer.
+ */
+export function animateReplay(ink: SVGGElement, hint: SVGGElement, learner: SVGPathElement[], reference: Point[][]): void {
+  const draw = (path: SVGPathElement, delay: number) => {
+    const length = Math.max(path.getTotalLength(), 1);
+    path.style.strokeDasharray = `${length} ${length}`;
+    path.style.strokeDashoffset = String(length);
+    path.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }],
+      { duration: REPLAY_STROKE_MS, delay, fill: 'forwards' }).finished
+      .then(() => { path.style.strokeDasharray = ''; path.style.strokeDashoffset = ''; })
+      .catch(() => {});
+  };
+  const live = learner.filter((p) => p.isConnected && p.parentNode === ink);
+  live.forEach((p, i) => draw(p, i * REPLAY_STROKE_MS));
+  const start = live.length * REPLAY_STROKE_MS + 300;
+  const refPaths = reference.map((pts) => svgEl('path', { d: pathD(pts) }));
+  hint.replaceChildren(...refPaths);
+  refPaths.forEach((p, i) => draw(p, start + i * REPLAY_STROKE_MS));
+  setTimeout(() => {
+    refPaths.forEach((p) => p.classList.add('gone'));
+    setTimeout(() => refPaths.forEach((p) => p.remove()), 600);
+  }, start + refPaths.length * REPLAY_STROKE_MS + 1200);
+}

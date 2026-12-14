@@ -59,3 +59,17 @@ test('Review Focus 4: resizing mid-character keeps strokes aligned', async ({ pa
   await draw(page, R.strokes[1]!.median);
   await expect(page.locator('#g-ink path.ok, #g-ink path.close')).toHaveCount(2);
 });
+
+test('Free mode: write 打 with strokes 3 and 4 swapped, then Done', async ({ page }) => {
+  await load(page, '打');
+  await page.locator('#mode').selectOption('free');
+  const s = reference('打').strokes;
+  for (const i of [0, 1, 3, 2, 4]) await draw(page, s[i]!.median);
+  await page.locator('#done').click();
+  await expect(page.locator('#message')).toContainText('Strokes 3 and 4 are in the wrong order');
+  await expect(page.locator('#g-ink path')).toHaveCount(5);
+  await expect(page.locator(graded)).toHaveCount(5);
+  await expect(page.locator('#replay')).toBeVisible();
+  await page.locator('#retry').click();
+  await expect(page.locator('#g-ink path')).toHaveCount(0);
+});
