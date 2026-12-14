@@ -1,6 +1,6 @@
 // Synthetic handwriting generated from reference medians, for testing the grader without a human.
-import { angleOf, pointAt, polylineLength, resample } from '../grader/geometry';
-import type { Point, TimedPoint } from '../grader/types';
+import { angleOf, closestApproach, dist, pointAt, polylineLength, polylineLength as len, resample } from '../grader/geometry';
+import type { Point, Reference, TimedPoint } from '../grader/types';
 
 export interface WriteOptions { wobble?: number; overshoot?: number; points?: number; msPerPoint?: number }
 
@@ -51,3 +51,155 @@ export function writeStroke(median: Point[], rand: () => number, opts: WriteOpti
   });
   return resample(wobbled, points).map((p, i) => ({ x: p.x, y: p.y, t: i * msPerPoint }));
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Whole characters and deliberate mistakes. Strokes are built in reference space, mistakes are applied
+// there, and then the whole character is placed (scaled, offset, rotated) like a learner would write it.
+
+
+export interface PlaceOptions { scale?: [number, number]; offset?: number; rotateDeg?: number; proportion?: number }
+
+export interface Mistake { strokes: TimedPoint[][]; target: number; expect: string }
+
+const BOX_CENTER = { x: 512, y: 512 };
+
+/** Each stroke written by hand in reference space, with its length varied by up to ±proportion. */
+function writeInRefSpace(ref: Reference, rand: () => number, proportion: number): TimedPoint[][] {
+  return ref.strokes.map((s) => {
+    const k = 1 + (rand() * 2 - 1) * proportion;
+    const c = s.median.reduce((acc, p) => ({ x: acc.x + p.x / s.median.length, y: acc.y + p.y / s.median.length }), { x: 0, y: 0 });
+    return writeStroke(s.median.map((p) => ({ x: c.x + (p.x - c.x) * k, y: c.y + (p.y - c.y) * k })), rand);
+  });
+}
+
+/** Places a reference-space character the way a learner might: scaled, offset and slightly rotated. */
+function place(strokes: TimedPoint[][], rand: () => number, opts: PlaceOptions = {}): TimedPoint[][] {
+  const { scale = [0.6, 1.0], offset = 80, rotateDeg = 5 } = opts;
+  const s = scale[0] + rand() * (scale[1] - scale[0]);
+  const ox = (rand() * 2 - 1) * offset, oy = (rand() * 2 - 1) * offset;
+  const a = ((rand() * 2 - 1) * rotateDeg * Math.PI) / 180;
+  const cos = Math.cos(a), sin = Math.sin(a);
+  return strokes.map((st) => st.map((p) => {
+    const x = p.x - BOX_CENTER.x, y = p.y - BOX_CENTER.y;
+    return { x: BOX_CENTER.x + s * (cos * x - sin * y) + ox, y: BOX_CENTER.y + s * (sin * x + cos * y) + oy, t: p.t };
+  }));
+}
+
+export function writeCharacter(ref: Reference, rand: () => number, opts: PlaceOptions = {}): TimedPoint[][] {
+  return place(writeInRefSpace(ref, rand, opts.proportion ?? 0.1), rand, opts);
+}
+
+const translate = (st: TimedPoint[], dx: number, dy: number) => st.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
+const pickIndex = (rand: () => number, from: number, to: number) => from + Math.floor(rand() * (to - from));
+
+/** First fraction `f` of a stroke, by length. */
+function prefix(st: TimedPoint[], f: number): TimedPoint[] {
+  const total = len(st);
+  const out: TimedPoint[] = [];
+  let acc = 0;
+  for (let i = 0; i < st.length; i++) {
+    if (i > 0) acc += dist(st[i - 1]!, st[i]!);
+    if (acc > f * total) break;
+    out.push(st[i]!);
+  }
+  return out.length >= 2 ? out : st.slice(0, 2);
+}
+
+/** Strokes after the frame is trusted (index ≥ 2) are the fair targets for position and length mistakes. */
+const FIRST_FAIR = 2;
+
+export function reverseStroke(ref: Reference, i: number, rand: () => number): Mistake | null {
+  if (i >= ref.strokes.length) return null;
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[i] = [...s[i]!].reverse().map((p, k) => ({ ...p, t: k * 8 }));
+  return { strokes: place(s, rand), target: i, expect: 'direction' };
+}
+
+export function dropHook(ref: Reference, rand: () => number): Mistake | null {
+  const i = ref.strokes.findIndex((s) => s.endHook);
+  if (i < 0) return null;
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const r = ref.strokes[i]!;
+  s[i] = writeStroke(prefix(r.median.map((p) => ({ ...p, t: 0 })), 1 - r.endHook!.tailLength / r.length), rand);
+  return { strokes: place(s, rand), target: i, expect: 'missedHook' };
+}
+
+export function shiftStart(ref: Reference, rand: () => number): Mistake | null {
+  if (ref.strokes.length <= FIRST_FAIR) return null;
+  const i = pickIndex(rand, FIRST_FAIR, ref.strokes.length);
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const a = rand() * 2 * Math.PI;
+  s[i] = translate(s[i]!, 180 * Math.cos(a), 180 * Math.sin(a));
+  return { strokes: place(s, rand), target: i, expect: 'start' };
+}
+
+export function shorten(ref: Reference, rand: () => number): Mistake | null {
+  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.length >= 150).map((st) => st.index);
+  if (!candidates.length) return null;
+  const i = candidates[pickIndex(rand, 0, candidates.length)]!;
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[i] = prefix(s[i]!, 0.45);
+  return { strokes: place(s, rand), target: i, expect: 'tooShort' };
+}
+
+export function swapOrder(ref: Reference, rand: () => number): Mistake | null {
+  if (ref.strokes.length < 2) return null;
+  const i = pickIndex(rand, 0, ref.strokes.length - 1);
+  const s = place(writeInRefSpace(ref, rand, 0.1), rand);
+  [s[i], s[i + 1]] = [s[i + 1]!, s[i]!];
+  return { strokes: s, target: i, expect: 'order' };
+}
+
+export function omitStroke(ref: Reference, rand: () => number): Mistake | null {
+  if (ref.strokes.length < 2) return null;
+  const i = pickIndex(rand, 0, ref.strokes.length);
+  const s = place(writeInRefSpace(ref, rand, 0.1), rand);
+  s.splice(i, 1);
+  return { strokes: s, target: i, expect: 'missing' };
+}
+
+export function extraStroke(ref: Reference, rand: () => number): Mistake | null {
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const at = { x: 100 + rand() * 824, y: 100 + rand() * 824 };
+  const a = rand() * 2 * Math.PI;
+  const stray = writeStroke([at, { x: at.x + 120 * Math.cos(a), y: at.y + 120 * Math.sin(a) }], rand);
+  return { strokes: place([...s, stray], rand), target: s.length, expect: 'extra' };
+}
+
+/** Slides the later stroke of the first crossing so that its nearer end sits on the other stroke (扌 → 干). */
+export function crossToTee(ref: Reference, rand: () => number): Mistake | null {
+  const rel = ref.relations.find((r) => r.kind === 'cross');
+  if (!rel) return null;
+  const k = Math.max(rel.a, rel.b), other = Math.min(rel.a, rel.b);
+  const km = ref.strokes[k]!.median, om = ref.strokes[other]!.median;
+  const c = closestApproach(km, om);
+  const onK = pointAtFraction(km, c.ta);
+  const end = c.ta < 0.5 ? km[0]! : km[km.length - 1]!;
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[k] = writeStroke(km.map((p) => ({ x: p.x + onK.x - end.x, y: p.y + onK.y - end.y })), rand);
+  return { strokes: place(s, rand), target: k, expect: 'shouldStickOut' };
+}
+
+/** Pulls the later stroke of the first touch away from the other, leaving a clear gap. */
+export function touchToGap(ref: Reference, rand: () => number, inkHalfWidth = 20): Mistake | null {
+  const crosses = (i: number) => ref.relations.some((r) => r.kind === 'cross' && (r.a === i || r.b === i));
+  const rel = ref.relations.find((r) => r.kind !== 'cross' && !crosses(Math.max(r.a, r.b)));
+  if (!rel) return null;
+  const k = Math.max(rel.a, rel.b), other = Math.min(rel.a, rel.b);
+  const km = ref.strokes[k]!.median, om = ref.strokes[other]!.median;
+  const c = closestApproach(km, om);
+  const pk = pointAtFraction(km, c.ta), po = pointAtFraction(om, c.tb);
+  let dx = pk.x - po.x, dy = pk.y - po.y;
+  let d = Math.hypot(dx, dy);
+  if (d < 1) { // Touching exactly: move perpendicular to the other stroke.
+    const a = Math.atan2(om[om.length - 1]!.y - om[0]!.y, om[om.length - 1]!.x - om[0]!.x) + Math.PI / 2;
+    dx = Math.cos(a); dy = Math.sin(a); d = 1;
+  }
+  const want = 2 * inkHalfWidth + 2.5 * inkHalfWidth;
+  const move = Math.max(0, want - c.dist);
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[k] = writeStroke(km.map((p) => ({ x: p.x + (dx / d) * move, y: p.y + (dy / d) * move })), rand, { wobble: 4, overshoot: 0 });
+  return { strokes: place(s, rand), target: k, expect: 'shouldTouch' };
+}
+
+const pointAtFraction = (m: Point[], t: number): Point => pointAt(m, t);

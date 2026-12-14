@@ -1,6 +1,8 @@
 // Grades one learner stroke against one reference stroke, in the learner's frame.
 import { mapStroke } from './frame';
-import { dedupe, dist, frechet, meanAligned, normalizeCurve, pointAt, polylineLength, resample } from './geometry';
+import {
+  angleOf, dedupe, dist, frechet, meanAligned, normalizeCurve, pointAt, polylineLength, resample, toDeg, wrapAngle,
+} from './geometry';
 import { PRIORITY, text, type MessageArgs, type MessageId } from './messages';
 import { detectEndHook } from './reference';
 import { thresholds } from './strictness';
@@ -14,6 +16,16 @@ const HOOK_SAMPLE_SPACING = 12;
 /** Learners draw smaller hooks than the font does. */
 const USER_HOOK_MIN_TAIL = 25;
 const EXTRA_HOOK_TURN = 70;
+/** A hook also has to end heading the way the reference hook flicks: within this many degrees... */
+const HOOK_HEADING_TOL = 50;
+/** ...measured over this much of the end of each stroke (reference units). */
+const HEADING_SPAN = 25;
+
+/** Direction of travel over the last `span` units of a polyline. */
+function finalHeading(p: Point[], span: number): number {
+  const total = polylineLength(p);
+  return angleOf(pointAt(p, Math.max(0, 1 - span / Math.max(total, 1))), p[p.length - 1]!);
+}
 const EXTRA_HOOK_MIN_TAIL = 40;
 
 const SEVERITY_RANK: Record<Severity, number> = { ok: 0, close: 1, wrong: 2 };
@@ -112,9 +124,11 @@ export function gradeStroke(
   const spaced = resample(u, Math.max(3, Math.round(polylineLength(u) / HOOK_SAMPLE_SPACING) + 1));
   if (r.endHook) {
     const h = detectEndHook(spaced, T.hookTurnMin, USER_HOOK_MIN_TAIL);
-    const ok = h !== null && h.sign === r.endHook.sign;
+    // Cutting a curved hook's flick leaves a curve that still turns; it no longer ends heading the right way.
+    const heading = Math.abs(toDeg(wrapAngle(finalHeading(u, HEADING_SPAN) - finalHeading(r.median, HEADING_SPAN))));
+    const ok = h !== null && h.sign === r.endHook.sign && heading <= HOOK_HEADING_TOL;
     checks.push(result('hook', ok ? 'ok' : 'wrong', ok ? 1 : 0, feedback('missedHook', 'wrong', last),
-      { turn: h?.turnDeg ?? 0 }));
+      { turn: h?.turnDeg ?? 0, heading }));
   } else {
     const h = detectEndHook(spaced, EXTRA_HOOK_TURN, USER_HOOK_MIN_TAIL);
     const extra = h !== null && h.tailLength >= EXTRA_HOOK_MIN_TAIL;

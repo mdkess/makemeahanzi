@@ -80,3 +80,15 @@ test('Review Focus 5: point density does not change the verdict', () => {
     });
   }
 });
+
+test('a curved hook stroke with its flick cut off is missed, even though the curve remains', () => {
+  for (const [ch, n] of [['乙', 1], ['九', 2], ['于', 3], ['勺', 2]] as const) {
+    const ref = prepareReference(loadRaw(ch));
+    const s = ref.strokes[n - 1]!;
+    const cut = prefix(s.median, 1 - s.endHook!.tailLength / s.length);
+    const g = gradeStroke(ref, n - 1, timed(cut), I, true, {});
+    expect(g.checks.find((c) => c.check === 'hook')?.severity, `${ch} stroke ${n}`).toBe('wrong');
+    const whole = gradeStroke(ref, n - 1, writeStroke(s.median, mulberry32(n)), I, true, {});
+    expect(whole.checks.find((c) => c.check === 'hook')?.severity, `${ch} stroke ${n} intact`).toBe('ok');
+  }
+});

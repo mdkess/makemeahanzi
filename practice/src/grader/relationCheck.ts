@@ -7,6 +7,9 @@ import type { CheckResult, Point, Reference, RelationKind, Severity } from './ty
 
 type UserKind = RelationKind | null;
 
+/** Inked strokes this close (box units) still count as touching: allows for pen jitter. */
+export const INK_TOUCH_SLACK = 12;
+
 function judge(refKind: UserKind, userKind: UserKind): { severity: Severity; id: MessageId } | null {
   const meets = (k: UserKind) => k === 'tee' || k === 'touch';
   if (refKind === 'cross') {
@@ -35,7 +38,7 @@ export function checkRelations(
   userByRef.forEach((other, j) => {
     if (j === k || !other || other.length === 0) return;
     const refRel = ref.relations.find((r) => (r.a === k && r.b === j) || (r.a === j && r.b === k));
-    const userRel = classifyPair(mine, other, 2 * inkHalfWidth);
+    const userRel = classifyPair(mine, other, 2 * inkHalfWidth + INK_TOUCH_SLACK);
     const verdict = judge(refRel?.kind ?? null, userRel?.kind ?? null);
     const anchor = pointAt(mine, userRel ? userRel.ta : 0.5);
     const detail = { stroke: j + 1 };
