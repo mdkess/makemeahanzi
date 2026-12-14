@@ -82,3 +82,22 @@ test('character notes report small and drifting writing', () => {
   expect(ids).toContain('small');
   expect(ids).toContain('drift');
 });
+
+test('review fix 1: a later stroke drawn first is called out even when it would grade close', () => {
+  for (const [ch, before, drawn, expected] of [['三', [], 1, 2], ['王', [], 1, 2], ['川', [0], 2, 3]] as const) {
+    const K = prepareReference(loadRaw(ch));
+    let state = startGuided(K);
+    for (const i of before) state = gradeGuidedStroke(state, exact(K, i), {}).state;
+    const res = gradeGuidedStroke(state, exact(K, drawn), {});
+    expect(res.grade.feedback?.id, `${ch}`).toBe('wrongStroke');
+    expect(res.grade.feedback?.text, `${ch}`).toContain(`stroke ${expected}`);
+  }
+});
+
+test('review fix 2: a crossing moved along the stroke is wrong', () => {
+  let state = startGuided(R);
+  state = gradeGuidedStroke(state, exact(R, 0), {}).state;
+  const res = gradeGuidedStroke(state, shift(exact(R, 1), 0, -140), {});
+  expect(res.grade.severity).toBe('wrong');
+  expect(res.grade.checks.some((c) => c.feedback?.id === 'crossPosition' && c.severity === 'wrong')).toBe(true);
+});

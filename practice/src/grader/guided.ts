@@ -55,7 +55,7 @@ export function gradeWithRelations(
 ): StrokeGrade {
   const own = gradeStroke(ref, k, stroke, frame, frameTrusted, opts);
   const withMine = userByRef.map((s, i) => (i === k ? stroke : s));
-  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH);
+  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness);
   return finish(k, [...own.checks, ...rel]);
 }
 
@@ -67,25 +67,15 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
   }
   let grade = gradeWithRelations(ref, k, stroke, state.accepted, state.frame, state.frameTrusted, opts);
 
+  const later = grade.severity === 'ok' ? null : laterStroke(ref, k, stroke, state, opts, grade.severity === 'close');
+  if (later !== null) {
+    grade = finish(k, [...grade.checks, {
+      check: 'wrongStroke', severity: 'wrong', score: 0,
+      feedback: feedback('wrongStroke', 'wrong', stroke[0] ?? null, { n: later + 1 }), detail: { stroke: later + 1 },
+    }]);
+  }
+
   if (grade.severity === 'wrong') {
-    // Did the learner draw a later stroke instead? Only when this one is already wrong, to stay forgiving.
-    const inRef = mapStroke(state.frame, stroke, 'toRef');
-    const own = meanAligned(inRef, ref.strokes[k]!.median);
-    let best: { j: number; d: number } | null = null;
-    for (let j = k + 1; j < ref.strokes.length; j++) {
-      const d = meanAligned(inRef, ref.strokes[j]!.median);
-      if (d < own && (!best || d < best.d) &&
-          gradeStroke(ref, j, stroke, state.frame, state.frameTrusted, opts).severity !== 'wrong') {
-        best = { j, d };
-      }
-    }
-    if (best) {
-      const anchor = stroke[0] ?? null;
-      grade = finish(k, [...grade.checks, {
-        check: 'wrongStroke', severity: 'wrong', score: 0,
-        feedback: feedback('wrongStroke', 'wrong', anchor, { n: best.j + 1 }), detail: { stroke: best.j + 1 },
-      }]);
-    }
     const misses = state.misses + 1;
     return {
       grade, state: { ...state, misses },
@@ -100,6 +90,30 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
     ...state, accepted, current: k + 1, misses: 0, frame: estimateFrame(ref, pairs, state.frame), frameTrusted: trusted,
   };
   return { grade, state: next, showHint: false, done: next.current >= ref.strokes.length };
+}
+
+/** A later stroke must fit this much better than the expected one before a "close" stroke is called out. */
+const CLOSE_SWAP_MARGIN = 0.5;
+
+/**
+ * Did the learner draw a later stroke instead of stroke k? For a stroke that already grades wrong, any
+ * later stroke that fits better and wouldn't itself be wrong counts. For one that grades close, the later
+ * stroke must fit at least twice as well and grade ok, so ordinary sloppiness isn't called out.
+ */
+function laterStroke(
+  ref: Reference, k: number, stroke: TimedPoint[], state: GuidedState, opts: GradeOptions, onlyIfClearlyBetter: boolean,
+): number | null {
+  const inRef = mapStroke(state.frame, stroke, 'toRef');
+  const own = meanAligned(inRef, ref.strokes[k]!.median);
+  let best: { j: number; d: number } | null = null;
+  for (let j = k + 1; j < ref.strokes.length; j++) {
+    const d = meanAligned(inRef, ref.strokes[j]!.median);
+    const better = onlyIfClearlyBetter ? d < CLOSE_SWAP_MARGIN * own : d < own;
+    if (!better || (best && d >= best.d)) continue;
+    const sev = gradeStroke(ref, j, stroke, state.frame, state.frameTrusted, opts).severity;
+    if (onlyIfClearlyBetter ? sev === 'ok' : sev !== 'wrong') best = { j, d };
+  }
+  return best?.j ?? null;
 }
 
 /** The expected stroke's median, placed where it belongs in the learner's own writing. */

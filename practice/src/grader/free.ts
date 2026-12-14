@@ -43,15 +43,22 @@ export function gradeFree(ref: Reference, strokes: TimedPoint[][], opts: GradeOp
   const drawn = strokes.filter((s) => s.length > 0);
   let frame = drawn.length ? bboxFrame(ref.strokes.map((s) => s.median), drawn) : { scale: 1, tx: 0, ty: 0 };
   let assignment = assign(ref, strokes, frame);
-  const pairs = () => assignment.flatMap((r, u) => (r === null ? [] : [{ ref: ref.strokes[r]!.median, user: strokes[u]! }]));
+  // Pair each stroke the way round that fits best, so a reversed stroke doesn't skew the frame.
+  const oriented = (u: number, r: number): Point[] => {
+    const user = strokes[u]!, target = ref.strokes[r]!.median;
+    const inRef = mapStroke(frame, user, 'toRef');
+    return meanAligned([...inRef].reverse(), target) < meanAligned(inRef, target) ? [...user].reverse() : user;
+  };
+  const pairs = () => assignment.flatMap((r, u) => (r === null ? [] : [{ ref: ref.strokes[r]!.median, user: oriented(u, r) }]));
   if (pairs().length) {
     frame = fitFrame(pairs());
     assignment = assign(ref, strokes, frame);
     if (pairs().length) frame = fitFrame(pairs());
   }
 
+  // Relationship checks see each stroke the right way round; a reversed stroke is reported by its direction check.
   const userByRef: (Point[] | null)[] = ref.strokes.map(() => null);
-  assignment.forEach((r, u) => { if (r !== null) userByRef[r] = strokes[u]!; });
+  assignment.forEach((r, u) => { if (r !== null) userByRef[r] = oriented(u, r); });
 
   const grades = strokes.map((s, u) => {
     const r = assignment[u];

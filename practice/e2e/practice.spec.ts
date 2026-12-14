@@ -73,3 +73,41 @@ test('Free mode: write 打 with strokes 3 and 4 swapped, then Done', async ({ pa
   await page.locator('#retry').click();
   await expect(page.locator('#g-ink path')).toHaveCount(0);
 });
+
+test('review fix 4: long notes stay inside the writing box', async ({ page }) => {
+  await load(page, '打');
+  // 打's rising stroke starts at the far left; drawn first, it gets a long message anchored there.
+  await draw(page, reference('打').strokes[2]!.median);
+  const note = page.locator('#g-notes text').first();
+  await expect(note).toContainText('That looks like stroke 3');
+  const box = (await page.locator('svg#surface').boundingBox())!;
+  const nb = (await note.boundingBox())!;
+  expect(nb.x).toBeGreaterThanOrEqual(box.x - 1);
+  expect(nb.x + nb.width).toBeLessThanOrEqual(box.x + box.width + 1);
+});
+
+test('review fix 5: the debug panel shows thresholds, and a saved attempt carries a whole-character label', async ({ page }) => {
+  await load(page, '人');
+  await page.locator('#debug-toggle').click();
+  const R = reference('人');
+  for (const s of R.strokes) await draw(page, s.median);
+  await expect(page.locator('#debug')).toContainText('threshold');
+  await page.locator('#debug select[data-character]').selectOption('wrong');
+  const download = page.waitForEvent('download');
+  await page.locator('#save-attempt').click();
+  const file = await (await download).path();
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  expect(saved.expected.character).toBe('wrong');
+  expect(saved.expected.strokes).toHaveLength(2);
+});
+
+test('review fix 5: Free-mode debug lists checks per stroke', async ({ page }) => {
+  await load(page, '人');
+  await page.locator('#mode').selectOption('free');
+  await page.locator('#debug-toggle').click();
+  for (const s of reference('人').strokes) await draw(page, s.median);
+  await page.locator('#done').click();
+  await expect(page.locator('#debug')).toContainText('Stroke 1');
+  await expect(page.locator('#debug')).toContainText('Stroke 2');
+});

@@ -24,7 +24,8 @@ test('the grader passes varied correct writing and catches each kind of mistake'
   const r = frechet;
   expect(rate(r.correctGuided)).toBeGreaterThanOrEqual(0.97);
   expect(rate(r.correctFree)).toBeGreaterThanOrEqual(0.97);
-  for (const k of ['reverse', 'dropHook', 'shiftStart', 'shorten', 'crossToTee', 'swapOrder', 'omitStroke', 'extraStroke'] as const) {
+  for (const k of ['reverse', 'dropHook', 'shiftStart', 'shorten', 'crossToTee', 'swapOrder', 'omitStroke', 'extraStroke',
+    'wrongStroke', 'addCrossing', 'removeCrossing', 'addHook'] as const) {
     expect(rate(r[k]), k).toBeGreaterThanOrEqual(0.9);
   }
   expect(r.touchToGap.wrong).toBe(0);

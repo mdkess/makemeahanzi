@@ -39,17 +39,28 @@ export function clear(g: SVGGElement): void {
   g.replaceChildren();
 }
 
-/** Notes are centered on their x, kept far enough from the edges that a long note isn't clipped. */
-const NOTE_X: [number, number] = [300, 724];
+const NOTE_MARGIN = 12;
+const NOTE_MAX_WIDTH = 1024 - 2 * NOTE_MARGIN;
+const NOTE_FONT = 40;
 const NOTE_Y: [number, number] = [50, 1000];
-const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(Math.max(v, lo), hi);
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
-/** A short note placed just above the point it is about. */
+/**
+ * A short note placed just above the point it is about. It is measured once drawn: a note too wide for
+ * the box shrinks to fit, and every note is shifted sideways so none of it falls outside the box.
+ */
 export function showNote(g: SVGGElement, fb: Feedback, anchor: Point | null = fb.anchor): SVGTextElement {
-  const at = anchor ? { x: clamp(anchor.x, NOTE_X), y: clamp(anchor.y - 34, NOTE_Y) } : { x: 512, y: 60 };
-  const t = svgEl('text', { x: at.x, y: at.y, 'text-anchor': 'middle', class: fb.severity });
+  const at = anchor ?? { x: 512, y: 94 };
+  const t = svgEl('text', { x: 512, y: clamp(at.y - 34, NOTE_Y[0], NOTE_Y[1]), 'text-anchor': 'middle', class: fb.severity });
   t.textContent = fb.text;
   g.append(t);
+  let width = t.getComputedTextLength();
+  if (width > NOTE_MAX_WIDTH) {
+    t.style.fontSize = `${(NOTE_FONT * NOTE_MAX_WIDTH) / width}px`;
+    width = t.getComputedTextLength();
+  }
+  const half = width / 2 + NOTE_MARGIN;
+  t.setAttribute('x', String(clamp(at.x, half, 1024 - half)));
   return t;
 }
 

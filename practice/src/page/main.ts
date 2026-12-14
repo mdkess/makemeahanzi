@@ -40,6 +40,7 @@ const state = {
   finished: false,
   freeFrame: null as Frame | null,
   lastChecks: [] as StrokeGrade['checks'],
+  characterLabel: null as Severity | null,
   loadToken: 0,
 };
 
@@ -59,6 +60,7 @@ function reset(): void {
   state.finished = false;
   state.freeFrame = null;
   state.lastChecks = [];
+  state.characterLabel = null;
   state.guided = ref ? startGuided(ref) : null;
   ui.done.hidden = state.mode !== 'free';
   ui.hint.hidden = state.mode !== 'guided';
@@ -154,7 +156,7 @@ function gradeAll(): void {
   buzz(worst);
   state.finished = true;
   state.freeFrame = res.frame;
-  state.lastChecks = res.grades.flatMap((gr) => gr?.checks ?? []);
+  state.lastChecks = [];
   showOverlay(g.overlay, ref, res.frame);
   const lines = [
     ...res.orderIssues.map((f) => f.text),
@@ -176,16 +178,31 @@ function replay(): void {
   animateReplay(g.ink, g.hint, state.drawn.map((d) => d.path), ref.strokes.map((s) => mapStroke(frame, s.median, 'toUser')));
 }
 
+/** The grader's verdict for the whole character so far: the worst of the strokes written. */
+function characterVerdict(): Severity {
+  const sev = state.drawn.map((d) => d.grade?.severity ?? 'ok');
+  return sev.includes('wrong') ? 'wrong' : sev.includes('close') ? 'close' : 'ok';
+}
+
 function updateDebug(): void {
   if (ui.debug.hidden) return;
+  const free = state.mode === 'free';
+  const groups = free
+    ? state.drawn.map((d, i) => ({ title: `Stroke ${i + 1}`, checks: d.grade?.checks ?? [] }))
+    : [{ title: 'Last stroke', checks: state.lastChecks }];
   renderDebug(ui.debug, {
-    checks: state.lastChecks,
-    frame: state.freeFrame ?? state.guided?.frame ?? IDENTITY,
-    frameTrusted: state.guided?.frameTrusted ?? false,
+    groups,
+    frame: (free ? state.freeFrame : state.guided?.frame) ?? IDENTITY,
+    frameTrusted: free ? state.freeFrame !== null : state.guided?.frameTrusted ?? false,
+    strictness: strictness(),
     strokes: state.drawn.map((d) => ({
       grader: d.grade?.severity ?? 'ok', label: d.label ?? d.grade?.severity ?? 'ok', message: d.grade?.feedback?.text ?? '',
     })),
-  }, (i, s) => { const d = state.drawn[i]; if (d) d.label = s; });
+    character: state.drawn.length ? { grader: characterVerdict(), label: state.characterLabel ?? characterVerdict() } : null,
+  }, {
+    onLabel: (i, s) => { const d = state.drawn[i]; if (d) d.label = s; },
+    onCharacterLabel: (s) => { state.characterLabel = s; },
+  });
 }
 
 attachSurface(svg, g.ink, { onStroke, canDraw: () => state.ref !== null && !state.finished });
@@ -194,6 +211,7 @@ ui.form.addEventListener('submit', (e) => { e.preventDefault(); void show(ui.inp
 ui.random.addEventListener('click', () => void showRandom());
 ui.next.addEventListener('click', () => void showRandom());
 ui.retry.addEventListener('click', reset);
+ui.strictness.addEventListener('input', updateDebug);
 ui.mode.addEventListener('change', () => { state.mode = ui.mode.value as Mode; reset(); });
 ui.outline.addEventListener('change', () => {
   if (state.ref && ui.outline.checked) drawOutlines(g.outline, state.ref.outlines, IDENTITY);
@@ -218,6 +236,7 @@ ui.save.addEventListener('click', () => {
         const id = d.grade?.feedback?.id;
         return id && severity === d.grade?.severity && severity !== 'ok' ? { severity, messageId: id } : { severity };
       }),
+      character: state.characterLabel ?? characterVerdict(),
     },
   });
 });

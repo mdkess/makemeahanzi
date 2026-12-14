@@ -59,3 +59,12 @@ test('扌 written like 干 fails the vertical: should stick out', () => {
   expect(res.grades[1]?.severity).toBe('wrong');
   expect(res.grades[1]?.checks.some((c) => c.feedback?.id === 'shouldStickOut')).toBe(true);
 });
+
+test('review fix 3: one reversed stroke does not skew the frame for the others', () => {
+  const s = written(8);
+  s[1] = [...s[1]!].reverse();
+  const res = gradeFree(R, s, {});
+  expect(res.frame.scale).toBeCloseTo(0.6, 1);
+  expect(res.grades[1]?.checks.find((c) => c.check === 'direction')?.severity).toBe('wrong');
+  for (const u of [0, 2, 3, 4]) expect(res.grades[u]?.severity, `stroke ${u + 1}`).not.toBe('wrong');
+});

@@ -49,7 +49,18 @@ export function writeStroke(median: Point[], rand: () => number, opts: WriteOpti
     const off = waves.reduce((sum, w) => sum + w.amp * Math.sin(2 * Math.PI * w.freq * s + w.phase), 0);
     return { x: p.x + off * Math.cos(a), y: p.y + off * Math.sin(a) };
   });
-  return resample(wobbled, points).map((p, i) => ({ x: p.x, y: p.y, t: i * msPerPoint }));
+  // Uneven point spacing and speed: hands slow down near the ends of a stroke, and timing jitters.
+  const ease = 0.8 * rand();
+  const cum = [0];
+  for (let i = 1; i < wobbled.length; i++) cum.push(cum[i - 1]! + Math.hypot(wobbled[i]!.x - wobbled[i - 1]!.x, wobbled[i]!.y - wobbled[i - 1]!.y));
+  const total2 = cum[cum.length - 1]!;
+  let t = 0;
+  return Array.from({ length: points }, (_, i) => {
+    const u = points === 1 ? 0 : i / (points - 1);
+    const p = pointAt(wobbled, (1 - ease) * u + ease * (1 - Math.cos(Math.PI * u)) / 2);
+    if (i > 0) t += msPerPoint * (0.6 + 0.8 * rand());
+    return { x: p.x, y: p.y, t: Math.round(t) };
+  }).filter(() => total2 >= 0);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -203,3 +214,66 @@ export function touchToGap(ref: Reference, rand: () => number, inkHalfWidth = 20
 }
 
 const pointAtFraction = (m: Point[], t: number): Point => pointAt(m, t);
+
+/** Draws a later stroke where stroke k belongs (strokes before k are written correctly). */
+export function wrongStrokeMistake(ref: Reference, rand: () => number): Mistake | null {
+  if (ref.strokes.length < 2) return null;
+  const k = pickIndex(rand, 0, ref.strokes.length - 1);
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[k] = s[k + 1]!;
+  return { strokes: place(s, rand), target: k, expect: 'wrongStroke' };
+}
+
+/** Slides a stroke so its middle lands on an earlier, angled stroke it shouldn't touch at all. */
+export function addCrossing(ref: Reference, rand: () => number): Mistake | null {
+  const related = (a: number, b: number) => ref.relations.some((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+  const heading = (m: Point[], t: number) => angleOf(pointAt(m, Math.max(0, t - 0.15)), pointAt(m, Math.min(1, t + 0.15)));
+  for (let k = 1; k < ref.strokes.length; k++) {
+    const km = ref.strokes[k]!.median;
+    if (len(km) < 150) continue;
+    for (let j = 0; j < k; j++) {
+      if (related(k, j)) continue;
+      const jm = ref.strokes[j]!.median;
+      const c = closestApproach(km, jm);
+      if (c.dist > 260 || c.tb < 0.25 || c.tb > 0.75 || len(jm) < 150) continue;
+      // Only strokes that meet at an angle can cross; sliding parallel strokes together just overlaps them.
+      if (Math.abs(Math.sin(heading(km, 0.5) - heading(jm, c.tb))) < Math.sin(Math.PI / 4)) continue;
+      const mid = pointAt(km, 0.5), pj = pointAt(jm, c.tb);
+      const s = writeInRefSpace(ref, rand, 0.1);
+      s[k] = writeStroke(km.map((p) => ({ x: p.x + pj.x - mid.x, y: p.y + pj.y - mid.y })), rand);
+      return { strokes: place(s, rand), target: k, expect: 'shouldNotCross' };
+    }
+  }
+  return null;
+}
+
+/** Shortens the later stroke of the first crossing so it stops well short of the stroke it should cross. */
+export function removeCrossing(ref: Reference, rand: () => number): Mistake | null {
+  const rel = ref.relations.find((r) => r.kind === 'cross');
+  if (!rel) return null;
+  const k = Math.max(rel.a, rel.b), j = Math.min(rel.a, rel.b);
+  const km = ref.strokes[k]!.median;
+  const c = closestApproach(km, ref.strokes[j]!.median);
+  const L = len(km), gap = 90 / L;
+  const keepStart = c.ta >= 0.5;
+  const from = keepStart ? 0 : Math.min(1, c.ta + gap), to = keepStart ? Math.max(0, c.ta - gap) : 1;
+  if (to - from < 0.15) return null;
+  const part = resample(Array.from({ length: 41 }, (_, i) => pointAt(km, from + ((to - from) * i) / 40)), 40);
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[k] = writeStroke(part, rand, { overshoot: 0 });
+  return { strokes: place(s, rand), target: k, expect: 'shouldCross' };
+}
+
+/** Adds a flick to the end of a long stroke that has no hook. */
+export function addHook(ref: Reference, rand: () => number): Mistake | null {
+  const candidates = ref.strokes.filter((st) => !st.endHook && st.length >= 300).map((st) => st.index);
+  if (!candidates.length) return null;
+  const i = candidates[pickIndex(rand, 0, candidates.length)]!;
+  const m = ref.strokes[i]!.median;
+  const end = m[m.length - 1]!, before = pointAt(m, 1 - 30 / len(m));
+  const a = angleOf(before, end) + (rand() < 0.5 ? 1 : -1) * (100 * Math.PI) / 180;
+  const flick = { x: end.x + 70 * Math.cos(a), y: end.y + 70 * Math.sin(a) };
+  const s = writeInRefSpace(ref, rand, 0.1);
+  s[i] = writeStroke([...m, flick], rand, { overshoot: 0 });
+  return { strokes: place(s, rand), target: i, expect: 'extraHook' };
+}

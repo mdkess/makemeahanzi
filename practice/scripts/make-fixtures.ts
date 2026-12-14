@@ -7,8 +7,8 @@ import { prepareReference, type RawCharacter, type Reference, type TimedPoint } 
 import { mulberry32 } from '../src/bench/rng';
 import { replayAttempt } from '../src/bench/replay';
 import {
-  crossToTee, dropHook, extraStroke, omitStroke, reverseStroke, shiftStart, shorten, swapOrder, touchToGap,
-  writeCharacter, type Mistake,
+  addCrossing, addHook, crossToTee, dropHook, extraStroke, omitStroke, removeCrossing, reverseStroke, shiftStart,
+  shorten, swapOrder, touchToGap, writeCharacter, wrongStrokeMistake, type Mistake,
 } from '../src/bench/synth';
 import type { AttemptFile } from '../src/page/attempt';
 
@@ -44,6 +44,8 @@ for (const ch of ['打', '我', '口']) {
   const guided: [string, Mistake | null][] = [
     ['reverse', reverseStroke(ref, 1, rand)], ['dropHook', dropHook(ref, rand)], ['shiftStart', shiftStart(ref, rand)],
     ['shorten', shorten(ref, rand)], ['crossToTee', crossToTee(ref, rand)], ['touchToGap', touchToGap(ref, rand)],
+    ['wrongStroke', wrongStrokeMistake(ref, rand)], ['addCrossing', addCrossing(ref, rand)],
+    ['removeCrossing', removeCrossing(ref, rand)], ['addHook', addHook(ref, rand)],
   ];
   for (const [name, m] of guided) if (m) save(`${tag}-${name}`, ref, 'guided', m.strokes.slice(0, m.target + 1), m.target, m.expect);
   const free: [string, Mistake | null][] = [

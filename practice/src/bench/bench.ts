@@ -4,13 +4,14 @@ import { gradeGuidedStroke, startGuided } from '../grader/guided';
 import type { GradeOptions, Reference, StrokeGrade, TimedPoint } from '../grader/types';
 import { mulberry32 } from './rng';
 import {
-  crossToTee, dropHook, extraStroke, omitStroke, reverseStroke, shiftStart, shorten, swapOrder, touchToGap,
-  writeCharacter, type Mistake,
+  addCrossing, addHook, crossToTee, dropHook, extraStroke, omitStroke, removeCrossing, reverseStroke, shiftStart,
+  shorten, swapOrder, touchToGap, writeCharacter, wrongStrokeMistake, type Mistake,
 } from './synth';
 
 export type Category =
   | 'correctGuided' | 'correctFree' | 'reverse' | 'dropHook' | 'shiftStart' | 'shorten' | 'crossToTee'
-  | 'touchToGap' | 'swapOrder' | 'omitStroke' | 'extraStroke';
+  | 'touchToGap' | 'swapOrder' | 'omitStroke' | 'extraStroke' | 'wrongStroke' | 'addCrossing' | 'removeCrossing'
+  | 'addHook';
 
 export interface CategoryResult {
   n: number; hit: number; wrong: number;
@@ -24,7 +25,7 @@ export type BenchReport = Record<Category, CategoryResult>;
 
 const CATEGORIES: Category[] = [
   'correctGuided', 'correctFree', 'reverse', 'dropHook', 'shiftStart', 'shorten', 'crossToTee', 'touchToGap',
-  'swapOrder', 'omitStroke', 'extraStroke',
+  'swapOrder', 'omitStroke', 'extraStroke', 'wrongStroke', 'addCrossing', 'removeCrossing', 'addHook',
 ];
 
 const empty = (): CategoryResult => ({ n: 0, hit: 0, wrong: 0, reasons: {}, examples: [], closeNotes: {} });
@@ -69,6 +70,11 @@ export function runBench(chars: string[], refs: Map<string, Reference>, seed: nu
       return;
     }
     const g = grades[m.target]!;
+    if (cat === 'addHook') {
+      const ok = g.checks.some((c) => c.feedback?.id === 'extraHook' && c.severity === 'close');
+      note(report[cat], ok, `${g.severity}: ${failing(g).join('+') || 'no extraHook'}`, `${ch} s${m.target + 1}`);
+      return;
+    }
     if (cat === 'touchToGap') {
       if (g.severity === 'wrong') report[cat].wrong++;
       const ok = g.severity !== 'wrong' && g.checks.some((c) => c.feedback?.id === 'shouldTouch' && c.severity === 'close');
@@ -102,6 +108,10 @@ export function runBench(chars: string[], refs: Map<string, Reference>, seed: nu
     guidedMistake('shorten', ch, ref, shorten(ref, rand));
     guidedMistake('crossToTee', ch, ref, crossToTee(ref, rand));
     guidedMistake('touchToGap', ch, ref, touchToGap(ref, rand, opts.inkHalfWidth ?? 20));
+    guidedMistake('wrongStroke', ch, ref, wrongStrokeMistake(ref, rand));
+    guidedMistake('addCrossing', ch, ref, addCrossing(ref, rand));
+    guidedMistake('removeCrossing', ch, ref, removeCrossing(ref, rand));
+    guidedMistake('addHook', ch, ref, addHook(ref, rand));
 
     const sw = swapOrder(ref, rand);
     if (sw) {

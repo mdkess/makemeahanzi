@@ -19,7 +19,9 @@ describe.each(files())('%s', (file) => {
       const got = r.strokes[i]!;
       expect(got.severity, `stroke ${i + 1}`).toBe(want.severity);
       if (want.messageId) {
-        expect(got.checks.some((c) => c.feedback?.id === want.messageId && c.severity === want.severity),
+        // The expected message must be among the stroke's findings; its own severity may be milder than the
+        // stroke's overall verdict (an extra hook is "close" on a stroke that is wrong for other reasons).
+        expect(got.checks.some((c) => c.feedback?.id === want.messageId && c.severity !== 'ok'),
           `stroke ${i + 1} says ${want.messageId}`).toBe(true);
       }
     });
