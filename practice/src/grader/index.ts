@@ -8,3 +8,4 @@ export { characterNotes } from './notes';
 export { fitFrame, toRef, toUser, mapStroke, IDENTITY } from './frame';
 export { thresholds, DEFAULT_STRICTNESS } from './strictness';
 export { text, PRIORITY } from './messages';
+export { gradeFree, type FreeResult } from './free';

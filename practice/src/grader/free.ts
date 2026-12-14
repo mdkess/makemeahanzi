@@ -1,0 +1,85 @@
+// Free mode: the learner writes the whole character, then everything is graded at once.
+import { feedback, finish } from './checks';
+import { bboxFrame, fitFrame, mapStroke } from './frame';
+import { meanAligned } from './geometry';
+import { gradeWithRelations } from './guided';
+import { hungarian } from './hungarian';
+import { characterNotes } from './notes';
+import type { Feedback, Frame, GradeOptions, Point, Reference, StrokeGrade, TimedPoint } from './types';
+
+/** Above this matching cost (reference units) a learner stroke is treated as extra, or a reference stroke as missing. */
+const UNMATCHED_COST = 300;
+
+export interface FreeResult {
+  /** For each learner stroke, the reference stroke it was matched to (null for an extra stroke). */
+  assignment: (number | null)[];
+  /** For each learner stroke, its grade (an extra stroke gets a wrong grade with id 'extra'). */
+  grades: (StrokeGrade | null)[];
+  /** Reference strokes nobody wrote. */
+  missing: number[];
+  orderIssues: Feedback[];
+  /** Learner strokes that match no reference stroke. */
+  extra: number[];
+  frame: Frame;
+  notes: Feedback[];
+}
+
+function assign(ref: Reference, strokes: TimedPoint[][], frame: Frame): (number | null)[] {
+  const n = Math.max(ref.strokes.length, strokes.length);
+  const cost = Array.from({ length: n }, (_, u) => Array.from({ length: n }, (__, r) => {
+    const user = strokes[u], target = ref.strokes[r];
+    if (!user || !target || user.length === 0) return UNMATCHED_COST;
+    const inRef = mapStroke(frame, user, 'toRef');
+    return Math.min(meanAligned(inRef, target.median), meanAligned([...inRef].reverse(), target.median));
+  }));
+  const rows = hungarian(cost);
+  return strokes.map((_, u) => {
+    const r = rows[u]!;
+    return r < ref.strokes.length && cost[u]![r]! < UNMATCHED_COST ? r : null;
+  });
+}
+
+export function gradeFree(ref: Reference, strokes: TimedPoint[][], opts: GradeOptions): FreeResult {
+  const drawn = strokes.filter((s) => s.length > 0);
+  let frame = drawn.length ? bboxFrame(ref.strokes.map((s) => s.median), drawn) : { scale: 1, tx: 0, ty: 0 };
+  let assignment = assign(ref, strokes, frame);
+  const pairs = () => assignment.flatMap((r, u) => (r === null ? [] : [{ ref: ref.strokes[r]!.median, user: strokes[u]! }]));
+  if (pairs().length) {
+    frame = fitFrame(pairs());
+    assignment = assign(ref, strokes, frame);
+    if (pairs().length) frame = fitFrame(pairs());
+  }
+
+  const userByRef: (Point[] | null)[] = ref.strokes.map(() => null);
+  assignment.forEach((r, u) => { if (r !== null) userByRef[r] = strokes[u]!; });
+
+  const grades = strokes.map((s, u) => {
+    const r = assignment[u];
+    if (r === null || r === undefined) {
+      return finish(-1, [{
+        check: 'wrongStroke', severity: 'wrong', score: 0, feedback: feedback('extra', 'wrong', s[0] ?? null),
+      }]);
+    }
+    return gradeWithRelations(ref, r, s, userByRef, frame, true, opts);
+  });
+
+  const orderIssues: Feedback[] = [];
+  const order = assignment.flatMap((r, u) => (r === null ? [] : [{ r, u }]));
+  for (let i = 1; i < order.length; i++) {
+    const a = order[i - 1]!, b = order[i]!;
+    if (b.r < a.r) {
+      orderIssues.push(feedback('order', 'wrong', strokes[b.u]![0] ?? null,
+        { n: Math.min(a.r, b.r) + 1, m: Math.max(a.r, b.r) + 1 }));
+    }
+  }
+
+  return {
+    assignment,
+    grades,
+    missing: ref.strokes.map((_, r) => r).filter((r) => !assignment.includes(r)),
+    orderIssues,
+    extra: assignment.flatMap((r, u) => (r === null ? [u] : [])),
+    frame,
+    notes: characterNotes(ref, frame),
+  };
+}

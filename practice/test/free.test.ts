@@ -1,0 +1,61 @@
+import { prepareReference } from '../src/grader/reference';
+import { hungarian } from '../src/grader/hungarian';
+import { gradeFree } from '../src/grader/free';
+import { mapStroke } from '../src/grader/frame';
+import { closestApproach, pointAt } from '../src/grader/geometry';
+import { mulberry32 } from '../src/bench/rng';
+import { writeStroke } from '../src/bench/synth';
+import type { TimedPoint } from '../src/grader/types';
+import { loadRaw } from './helpers';
+
+const R = prepareReference(loadRaw('打'));
+const F = { scale: 0.6, tx: 150, ty: 120 };
+const written = (seed: number): TimedPoint[][] => {
+  const rand = mulberry32(seed);
+  return R.strokes.map((s) => mapStroke(F, writeStroke(s.median, rand), 'toUser'));
+};
+
+test('hungarian finds the cheapest assignment', () => {
+  expect(hungarian([[4, 1, 3], [2, 0, 5], [3, 2, 2]])).toEqual([1, 0, 2]);
+});
+
+test('打 written in order, small and offset, passes cleanly', () => {
+  const res = gradeFree(R, written(1), {});
+  expect(res.assignment).toEqual([0, 1, 2, 3, 4]);
+  for (const g of res.grades) expect(['ok', 'close']).toContain(g?.severity);
+  expect(res.orderIssues).toEqual([]);
+  expect(res.missing).toEqual([]);
+  expect(res.extra).toEqual([]);
+});
+
+test('swapping strokes 3 and 4 is an order mistake, still matched correctly', () => {
+  const s = written(2);
+  const res = gradeFree(R, [s[0]!, s[1]!, s[3]!, s[2]!, s[4]!], {});
+  expect(res.assignment).toEqual([0, 1, 3, 2, 4]);
+  expect(res.orderIssues.map((f) => f.text)).toEqual(['Strokes 3 and 4 are in the wrong order']);
+});
+
+test('a missing stroke is reported', () => {
+  const s = written(3);
+  const res = gradeFree(R, [s[0]!, s[1]!, s[3]!, s[4]!], {});
+  expect(res.missing).toEqual([2]);
+});
+
+test('an extra stroke is reported and graded wrong', () => {
+  const s = written(4);
+  const stray: TimedPoint[] = [{ x: 40, y: 960, t: 0 }, { x: 140, y: 1000, t: 80 }];
+  const res = gradeFree(R, [...s, stray], {});
+  expect(res.extra).toEqual([5]);
+  expect(res.grades[5]?.severity).toBe('wrong');
+});
+
+test('扌 written like 干 fails the vertical: should stick out', () => {
+  const s = written(5);
+  const vRef = R.strokes[1]!.median;
+  const cross = pointAt(vRef, closestApproach(vRef, R.strokes[0]!.median).ta);
+  const start = vRef[0]!;
+  const moved = mapStroke(F, writeStroke(vRef.map((p) => ({ x: p.x + cross.x - start.x, y: p.y + cross.y - start.y })), mulberry32(6)), 'toUser');
+  const res = gradeFree(R, [s[0]!, moved, s[2]!, s[3]!, s[4]!], {});
+  expect(res.grades[1]?.severity).toBe('wrong');
+  expect(res.grades[1]?.checks.some((c) => c.feedback?.id === 'shouldStickOut')).toBe(true);
+});
