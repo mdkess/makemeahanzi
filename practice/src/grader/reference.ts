@@ -46,10 +46,10 @@ export function trimEndTail(m: Point[]): Point[] {
 
 /**
  * A real hook: walking back from the end, the stroke's direction turns at least `minTurnDeg` away from
- * its final direction, and the straight tail after that turn is between 50 units and
+ * its final direction, and the straight tail after that turn is between `minTail` (default 50) units and
  * min(35% of the stroke, 320 units) long.
  */
-export function detectEndHook(m: Point[], minTurnDeg = 60): EndHook | null {
+export function detectEndHook(m: Point[], minTurnDeg = 60, minTail = HOOK_MIN_TAIL): EndHook | null {
   if (m.length < 3) return null;
   const n = m.length;
   const total = polylineLength(m);
@@ -59,7 +59,7 @@ export function detectEndHook(m: Point[], minTurnDeg = 60): EndHook | null {
     const segAngle = angleOf(m[k]!, m[k + 1]!);
     const turn = toDeg(wrapAngle(final - segAngle));
     if (Math.abs(turn) >= minTurnDeg) {
-      if (tail >= HOOK_MIN_TAIL && tail <= Math.min(HOOK_MAX_FRACTION * total, HOOK_MAX_TAIL)) {
+      if (tail >= minTail && tail <= Math.min(HOOK_MAX_FRACTION * total, HOOK_MAX_TAIL)) {
         return { turnDeg: Math.abs(turn), sign: turn >= 0 ? 1 : -1, tailLength: tail };
       }
       return null;
