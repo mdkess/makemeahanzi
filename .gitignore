@@ -3,3 +3,5 @@
 .meteor
 .DS_Store
 node_modules
+.superpowers/
+.playwright-mcp/
