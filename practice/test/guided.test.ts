@@ -1,0 +1,84 @@
+import { prepareReference } from '../src/grader/reference';
+import { startGuided, gradeGuidedStroke, hintPath, characterNotes } from '../src/grader/index';
+import { mapStroke } from '../src/grader/frame';
+import { closestApproach, pointAt, resample } from '../src/grader/geometry';
+import { mulberry32 } from '../src/bench/rng';
+import { writeStroke } from '../src/bench/synth';
+import type { Point, TimedPoint } from '../src/grader/types';
+import { loadRaw } from './helpers';
+
+const R = prepareReference(loadRaw('打'));
+const timed = (pts: Point[]): TimedPoint[] => pts.map((p, i) => ({ x: p.x, y: p.y, t: i * 8 }));
+const exact = (ref: typeof R, i: number) => timed(resample(ref.strokes[i]!.median, 40));
+const shift = (pts: TimedPoint[], dx: number, dy: number) => pts.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
+
+test('writing 打 correctly passes every stroke and finishes', () => {
+  let state = startGuided(R);
+  const rand = mulberry32(5);
+  let last;
+  for (const s of R.strokes) {
+    last = gradeGuidedStroke(state, writeStroke(s.median, rand), {});
+    expect(['ok', 'close'], `stroke ${s.index + 1}: ${last.grade.feedback?.text}`).toContain(last.grade.severity);
+    state = last.state;
+  }
+  expect(last!.done).toBe(true);
+});
+
+test('扌 written like 干 (vertical starting on the horizontal) is wrong: should stick out', () => {
+  let state = startGuided(R);
+  state = gradeGuidedStroke(state, exact(R, 0), {}).state;
+  const vertical = exact(R, 1);
+  const crossing = pointAt(R.strokes[1]!.median, closestApproach(R.strokes[1]!.median, R.strokes[0]!.median).ta);
+  const moved = shift(vertical, crossing.x - vertical[0]!.x, crossing.y - vertical[0]!.y);
+  const res = gradeGuidedStroke(state, moved, {});
+  expect(res.grade.severity).toBe('wrong');
+  expect(res.grade.feedback).toMatchObject({ id: 'shouldStickOut', text: 'This stroke should stick out past stroke 1' });
+});
+
+test('drawing a later stroke is called out by number', () => {
+  let state = startGuided(R);
+  state = gradeGuidedStroke(state, exact(R, 0), {}).state;
+  const res = gradeGuidedStroke(state, exact(R, 3), {});
+  expect(res.grade.severity).toBe('wrong');
+  expect(res.grade.feedback?.id).toBe('wrongStroke');
+  expect(res.grade.feedback?.text).toContain('stroke 4');
+});
+
+test('a gap where 口 touches is at most close', () => {
+  const K = prepareReference(loadRaw('口'));
+  let state = startGuided(K);
+  state = gradeGuidedStroke(state, shift(exact(K, 0), -45, 0), {}).state;
+  const res = gradeGuidedStroke(state, exact(K, 1), {});
+  expect(res.grade.severity).not.toBe('wrong');
+  expect(res.grade.checks.some((c) => c.feedback?.id === 'shouldTouch')).toBe(true);
+});
+
+test('the hint appears where the learner is writing, not at the template position', () => {
+  const F = { scale: 0.5, tx: 0, ty: 0 };
+  let state = startGuided(R);
+  const rand = mulberry32(9);
+  for (const i of [0, 1]) {
+    const res = gradeGuidedStroke(state, mapStroke(F, writeStroke(R.strokes[i]!.median, rand), 'toUser'), {});
+    expect(res.grade.severity, JSON.stringify(res.grade.checks.filter((c) => c.severity !== 'ok'))).not.toBe('wrong');
+    state = res.state;
+  }
+  for (const p of hintPath(state)) {
+    expect(p.x).toBeLessThan(560);
+    expect(p.y).toBeLessThan(560);
+  }
+});
+
+test('the hint shows itself after two misses at default strictness', () => {
+  let state = startGuided(R);
+  const reversed = [...exact(R, 0)].reverse();
+  const first = gradeGuidedStroke(state, reversed, {});
+  expect(first.showHint).toBe(false);
+  const second = gradeGuidedStroke(first.state, reversed, {});
+  expect(second.showHint).toBe(true);
+});
+
+test('character notes report small and drifting writing', () => {
+  const ids = characterNotes(R, { scale: 0.5, tx: 0, ty: 0 }).map((n) => n.id);
+  expect(ids).toContain('small');
+  expect(ids).toContain('drift');
+});
