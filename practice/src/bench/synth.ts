@@ -70,7 +70,8 @@ export function writeStroke(median: Point[], rand: () => number, opts: WriteOpti
 
 export interface PlaceOptions { scale?: [number, number]; offset?: number; rotateDeg?: number; proportion?: number }
 
-export interface Mistake { strokes: TimedPoint[][]; target: number; expect: string }
+/** `expect` is the message that counts as catching the mistake; `alsoAccept` lists others that describe it too. */
+export interface Mistake { strokes: TimedPoint[][]; target: number; expect: string; alsoAccept?: string[] }
 
 const BOX_CENTER = { x: 512, y: 512 };
 
@@ -261,7 +262,8 @@ export function removeCrossing(ref: Reference, rand: () => number): Mistake | nu
   const part = resample(Array.from({ length: 41 }, (_, i) => pointAt(km, from + ((to - from) * i) / 40)), 40);
   const s = writeInRefSpace(ref, rand, 0.1);
   s[k] = writeStroke(part, rand, { overshoot: 0 });
-  return { strokes: place(s, rand), target: k, expect: 'shouldCross' };
+  // A shortened stroke whose ink still reaches the other stroke is told to stick out past it: also right.
+  return { strokes: place(s, rand), target: k, expect: 'shouldCross', alsoAccept: ['shouldStickOut'] };
 }
 
 /** Adds a flick to the end of a long stroke that has no hook. */

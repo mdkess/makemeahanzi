@@ -6,9 +6,13 @@ import type { EndHook, Point, RawCharacter, Reference, Relation } from './types'
 
 const FONT_TOP = 900;
 
-const START_MAX_FRACTION = 0.2;
+const START_MAX_LENGTH = 80;
+const START_MAX_FRACTION = 0.3;
+const START_BODY_WINDOW = 80;
 const START_DEV_DEG = 30;
-const START_LOOKAHEAD = 0.3;
+/** A trimmed start keeps at least this much stroke (box units, or fraction of it) before its first crossing. */
+const CROSS_KEEP_MIN = 32;
+const CROSS_KEEP_FRACTION = 0.08;
 const TAIL_MAX_LENGTH = 45;
 const TAIL_DEV_DEG = 30;
 const HOOK_MIN_TAIL = 50;
@@ -17,18 +21,27 @@ const HOOK_MAX_TAIL = 320;
 
 const absDegBetween = (a: number, b: number) => Math.abs(toDeg(wrapAngle(a - b)));
 
-/** Drops leading points that bend sharply away from where the stroke goes (the font's brush-entry bulge). */
-export function trimStartHook(m: Point[]): Point[] {
-  const out = [...m];
-  while (out.length > 3) {
-    const total = polylineLength(out);
-    const first = dist(out[0]!, out[1]!);
-    const main = angleOf(out[1]!, pointAt(out, START_LOOKAHEAD));
-    if (first < START_MAX_FRACTION * total && absDegBetween(angleOf(out[0]!, out[1]!), main) > START_DEV_DEG) {
-      out.shift();
-    } else break;
+/**
+ * Drops the font's brush-entry bulge: the longest leading run, at most min(80 units, 30% of the stroke),
+ * whose direction is more than 30° off the next 80 units of the stroke. Comparing with the stretch right
+ * after the cut (not with a fixed fraction of the stroke) catches entries that curl in over several short
+ * segments, and the length cap keeps the first leg of a folded stroke (夕, 月's 横折钩) however sharp the fold.
+ * `maxCut` (box units) bounds the trim further, so a start that pokes through another stroke keeps that crossing.
+ */
+export function trimStartHook(m: Point[], maxCut = Infinity): Point[] {
+  if (m.length < 3) return [...m];
+  const along = [0];
+  for (let i = 1; i < m.length; i++) along.push(along[i - 1]! + dist(m[i - 1]!, m[i]!));
+  const total = along[along.length - 1]!;
+  const cap = Math.min(START_MAX_LENGTH, START_MAX_FRACTION * total, maxCut);
+  const span = Math.min(START_BODY_WINDOW, START_MAX_FRACTION * total);
+  let cut = 0;
+  for (let k = 1; k < m.length - 1 && along[k]! <= cap; k++) {
+    const entry = angleOf(m[0]!, m[k]!);
+    const body = angleOf(m[k]!, pointAt(m, Math.min(1, (along[k]! + span) / total)));
+    if (absDegBetween(entry, body) > START_DEV_DEG) cut = k;
   }
-  return out;
+  return m.slice(cut);
 }
 
 /** Drops tiny final segments that flick away from the stroke (font artifacts, not hooks). */
@@ -71,10 +84,6 @@ export function detectEndHook(m: Point[], minTurnDeg = 60, minTail = HOOK_MIN_TA
 
 export function prepareReference(raw: RawCharacter): Reference {
   const flipped = raw.medians.map((median) => median.map(([x, y]) => ({ x, y: FONT_TOP - y })));
-  const strokes = flipped.map((median, index) => {
-    const trimmed = trimEndTail(trimStartHook(median));
-    return { index, median: trimmed, length: polylineLength(trimmed), endHook: detectEndHook(trimmed) };
-  });
   // Relations use the untrimmed medians: a trimmed brush entry is still ink, and it is often exactly
   // where one stroke meets another (干's vertical starts on the top horizontal).
   const relations: Relation[] = [];
@@ -87,5 +96,15 @@ export function prepareReference(raw: RawCharacter): Reference {
         : { a: j, b: i, kind: r.kind, ta: r.tb, tb: r.ta });
     }
   }
+  const strokes = flipped.map((median, index) => {
+    // Keep enough of the start that every crossing the stroke makes still reads as a crossing: more than
+    // the crossing check's end tolerance, max(26 units, 8% of the stroke), for the learner's ink.
+    const length = polylineLength(median);
+    const keep = Math.max(CROSS_KEEP_MIN, CROSS_KEEP_FRACTION * length);
+    const maxCut = relations.filter((r) => r.kind === 'cross' && (r.a === index || r.b === index))
+      .reduce((m, r) => Math.min(m, (r.a === index ? r.ta : r.tb) * length - keep), Infinity);
+    const trimmed = trimEndTail(trimStartHook(median, Math.max(0, maxCut)));
+    return { index, median: trimmed, length: polylineLength(trimmed), endHook: detectEndHook(trimmed) };
+  });
   return { character: raw.character, outlines: raw.strokes, strokes, relations };
 }

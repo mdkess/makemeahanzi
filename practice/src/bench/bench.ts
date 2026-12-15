@@ -81,7 +81,7 @@ export function runBench(chars: string[], refs: Map<string, Reference>, seed: nu
       note(report[cat], ok, g.severity === 'wrong' ? `wrong: ${failing(g).join('+')}` : 'no shouldTouch', `${ch} s${m.target + 1}`);
       return;
     }
-    const ok = g.severity === 'wrong' && g.checks.some((c) => c.severity === 'wrong' && c.feedback?.id === m.expect);
+    const ok = g.severity === 'wrong' && g.checks.some((c) => c.severity === 'wrong' && [m.expect, ...(m.alsoAccept ?? [])].includes(c.feedback?.id ?? ''));
     note(report[cat], ok, ok ? '' : `${g.severity}: ${failing(g).join('+') || 'none'}`, `${ch} s${m.target + 1}`);
   };
 
