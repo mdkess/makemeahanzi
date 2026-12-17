@@ -4,6 +4,7 @@ import {
   type Feedback, type Frame, type GuidedState, type Reference, type Severity, type StrokeGrade, type TimedPoint,
 } from '../grader/index';
 import { downloadAttempt } from './attempt';
+import { compactFrame, compactGrade, compactPoints, logEvent } from './log';
 import { flag, loadCharacter, randomCharacter } from './data';
 import { renderDebug } from './debug';
 import { buzz } from './haptics';
@@ -86,6 +87,7 @@ async function show(input: string): Promise<boolean> {
   ui.input.value = ref.character;
   document.body.dataset.character = ref.character;
   reset();
+  logEvent('load', { character: ref.character, mode: state.mode, strictness: strictness() });
   return true;
 }
 
@@ -106,12 +108,22 @@ function finishCharacter(): void {
   const grades = state.drawn.flatMap((d) => (d.grade && d.grade.severity !== 'wrong' ? [d.grade] : []));
   const notes = [...topNotes(grades), ...characterNotes(ref, guided.frame)];
   say(notes.length ? notes.map((n) => n.text).join(' · ') : `${ref.character} — nicely done`);
+  logEvent('finish', {
+    character: ref.character, mode: 'guided', verdict: characterVerdict(), notes: notes.map((n) => n.id),
+    frame: compactFrame(guided.frame), strokesDrawn: state.drawn.length,
+  });
 }
 
-function onGuidedStroke(points: TimedPoint[], path: SVGPathElement): void {
-  if (!state.guided) return;
-  const res = gradeGuidedStroke(state.guided, points, { strictness: strictness() });
+function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: StrokeInfo): void {
+  if (!state.guided || !state.ref) return;
+  const before = state.guided;
+  const res = gradeGuidedStroke(before, points, { strictness: strictness() });
   const { grade } = res;
+  logEvent('stroke', {
+    character: state.ref.character, mode: 'guided', strictness: strictness(), strokeIndex: before.current,
+    attempt: before.misses + 1, ...info, points: compactPoints(points), grade: compactGrade(grade),
+    showHint: res.showHint, frame: compactFrame(before.frame), frameTrusted: before.frameTrusted,
+  });
   state.drawn.push({ points, path, grade, label: null });
   state.lastChecks = grade.checks;
   clear(g.notes);
@@ -128,10 +140,16 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement): void {
   updateDebug();
 }
 
-function onStroke(points: TimedPoint[], path: SVGPathElement): void {
+type StrokeInfo = { pointerType: string; ended: string };
+
+function onStroke(points: TimedPoint[], path: SVGPathElement, info: StrokeInfo): void {
   if (!state.ref) { path.remove(); return; }
-  if (state.mode === 'guided') onGuidedStroke(points, path);
+  if (state.mode === 'guided') onGuidedStroke(points, path, info);
   else {
+    logEvent('stroke', {
+      character: state.ref.character, mode: 'free', strictness: strictness(), strokeIndex: state.drawn.length,
+      ...info, points: compactPoints(points), grade: null,
+    });
     setSeverity(path, 'ok');
     path.classList.remove('ok');
     state.drawn.push({ points, path, grade: null, label: null });
@@ -165,6 +183,11 @@ function gradeAll(): void {
     ...res.notes.map((f) => f.text),
   ];
   say(lines.length ? lines.join(' · ') : worst === 'ok' ? `${ref.character} — nicely done` : `${ref.character} — see the notes`);
+  logEvent('finish', {
+    character: ref.character, mode: 'free', strictness: strictness(), verdict: worst, assignment: res.assignment,
+    grades: res.grades.map(compactGrade), missing: res.missing, extra: res.extra,
+    orderIssues: res.orderIssues.map((f) => f.text), notes: res.notes.map((f) => f.id), frame: compactFrame(res.frame),
+  });
   ui.done.hidden = true;
   ui.replay.hidden = false;
   updateDebug();
@@ -200,8 +223,15 @@ function updateDebug(): void {
     })),
     character: state.drawn.length ? { grader: characterVerdict(), label: state.characterLabel ?? characterVerdict() } : null,
   }, {
-    onLabel: (i, s) => { const d = state.drawn[i]; if (d) d.label = s; },
-    onCharacterLabel: (s) => { state.characterLabel = s; },
+    onLabel: (i, s) => {
+      const d = state.drawn[i];
+      if (d) d.label = s;
+      logEvent('label', { character: state.ref?.character, strokeIndex: i, grader: d?.grade?.severity ?? null, label: s });
+    },
+    onCharacterLabel: (s) => {
+      state.characterLabel = s;
+      logEvent('label', { character: state.ref?.character, strokeIndex: null, grader: characterVerdict(), label: s });
+    },
   });
 }
 
@@ -210,7 +240,7 @@ attachSurface(svg, g.ink, { onStroke, canDraw: () => state.ref !== null && !stat
 ui.form.addEventListener('submit', (e) => { e.preventDefault(); void show(ui.input.value); });
 ui.random.addEventListener('click', () => void showRandom());
 ui.next.addEventListener('click', () => void showRandom());
-ui.retry.addEventListener('click', reset);
+ui.retry.addEventListener('click', () => { logEvent('retry', { character: state.ref?.character, strokesDrawn: state.drawn.length }); reset(); });
 ui.strictness.addEventListener('input', updateDebug);
 ui.mode.addEventListener('change', () => { state.mode = ui.mode.value as Mode; reset(); });
 ui.outline.addEventListener('change', () => {
@@ -220,11 +250,15 @@ ui.outline.addEventListener('change', () => {
 ui.done.addEventListener('click', gradeAll);
 ui.replay.addEventListener('click', replay);
 ui.hint.addEventListener('click', () => {
-  if (state.guided && !state.finished) flashHint(g.hint, hintPath(state.guided));
+  if (state.guided && !state.finished) {
+    logEvent('hint', { character: state.ref?.character, strokeIndex: state.guided.current, requested: true });
+    flashHint(g.hint, hintPath(state.guided));
+  }
 });
 ui.debugToggle.addEventListener('click', () => { ui.debug.hidden = !ui.debug.hidden; updateDebug(); });
 ui.save.addEventListener('click', () => {
   if (!state.ref) return;
+  logEvent('save', { character: state.ref.character });
   downloadAttempt({
     character: state.ref.character,
     mode: state.mode,
@@ -244,6 +278,7 @@ ui.flag.addEventListener('click', () => { ui.flagBox.hidden = !ui.flagBox.hidden
 ui.flagConfirm.addEventListener('click', () => {
   if (!state.ref) return;
   flag(state.ref.character, ui.flagNote.value.trim());
+  logEvent('flag', { character: state.ref.character, note: ui.flagNote.value.trim() });
   ui.flagNote.value = '';
   ui.flagBox.hidden = true;
   void showRandom();

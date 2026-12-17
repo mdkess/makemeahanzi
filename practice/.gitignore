@@ -4,3 +4,4 @@ public/data/chars/
 public/data/characters.json
 test-results/
 playwright-report/
+logs/

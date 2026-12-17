@@ -30,7 +30,8 @@ export async function draw(page: Page, pts: Point[], opts: { release?: boolean }
 }
 
 export async function load(page: Page, ch: string) {
-  await page.goto('/');
+  // ?e2e tags this page's log events so they never mix with real practice.
+  await page.goto('/?e2e');
   await page.locator('#char-input').fill(ch);
   await page.locator('#char-input').press('Enter');
   await page.waitForFunction((c) => document.body.dataset.character === c, ch);

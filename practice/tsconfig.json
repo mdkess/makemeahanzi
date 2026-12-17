@@ -7,8 +7,9 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": ["vitest/globals", "node"]
   },
-  "include": ["src", "test", "e2e", "scripts", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "server", "test", "e2e", "scripts", "vite.config.ts", "playwright.config.ts"]
 }

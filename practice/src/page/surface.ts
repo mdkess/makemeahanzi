@@ -4,7 +4,7 @@ import { inkPath } from './render';
 
 export interface SurfaceHandlers {
   /** Called when a stroke ends (pen up, cancel, or leaving the surface), with its path element. */
-  onStroke(points: TimedPoint[], path: SVGPathElement): void;
+  onStroke(points: TimedPoint[], path: SVGPathElement, info: { pointerType: string; ended: string }): void;
   /** Return false to ignore new strokes (e.g. after a character is finished). */
   canDraw(): boolean;
 }
@@ -13,6 +13,7 @@ export function attachSurface(svg: SVGSVGElement, ink: SVGGElement, handlers: Su
   let active: number | null = null;
   let points: TimedPoint[] = [];
   let path: SVGPathElement | null = null;
+  let pointerType = '';
 
   const toBox = (e: PointerEvent): TimedPoint => {
     const m = svg.getScreenCTM();
@@ -26,7 +27,7 @@ export function attachSurface(svg: SVGSVGElement, ink: SVGGElement, handlers: Su
     const done = path;
     const pts = points;
     active = null; points = []; path = null;
-    if (pts.length > 0) handlers.onStroke(pts, done);
+    if (pts.length > 0) handlers.onStroke(pts, done, { pointerType, ended: e.type });
     else done.remove();
   };
 
@@ -35,6 +36,7 @@ export function attachSurface(svg: SVGSVGElement, ink: SVGGElement, handlers: Su
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     active = e.pointerId;
+    pointerType = e.pointerType;
     points = [toBox(e)];
     path = inkPath(points);
     path.classList.add('live');

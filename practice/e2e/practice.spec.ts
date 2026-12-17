@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { draw, load, reference, toScreen } from './helpers';
 
@@ -110,4 +113,19 @@ test('review fix 5: Free-mode debug lists checks per stroke', async ({ page }) =
   await page.locator('#done').click();
   await expect(page.locator('#debug')).toContainText('Stroke 1');
   await expect(page.locator('#debug')).toContainText('Stroke 2');
+});
+
+test('every graded stroke is logged with its points, pointer and grade', async ({ page }) => {
+  const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'logs', 'e2e.jsonl');
+  const lines = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : []);
+  const before = lines().length;
+  await load(page, '人');
+  await draw(page, reference('人').strokes[0]!.median);
+  await expect(page.locator(graded)).toHaveCount(1);
+  await expect.poll(() => lines().slice(before).map((l) => JSON.parse(l)).find((e) => e.type === 'stroke'))
+    .toMatchObject({ character: '人', mode: 'guided', strokeIndex: 0, pointerType: 'mouse' });
+  const ev = lines().slice(before).map((l) => JSON.parse(l)).find((e) => e.type === 'stroke');
+  expect(ev.points.length).toBeGreaterThan(10);
+  expect(['ok', 'close']).toContain(ev.grade.severity);
+  expect(ev.grade.checks.map((c: { check: string }) => c.check)).toContain('shape');
 });
