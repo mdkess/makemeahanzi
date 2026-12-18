@@ -14,6 +14,10 @@ export interface MessageArgs {
   toward?: 'start' | 'end'; on?: 'this' | 'other';
   /** strokeKind: the stroke's name (横折), when its type is known. */
   name?: string;
+  /** arrangement: where this stroke belongs relative to stroke n. */
+  side?: 'above' | 'below' | 'left of' | 'right of';
+  /** lengthOrder: how this stroke's length should compare with stroke n's. */
+  rel?: 'longer' | 'shorter';
 }
 
 /** Earlier wins when two problems are equally severe. Every reader message comes before every instructor one. */
@@ -29,7 +33,7 @@ export const PRIORITY: MessageId[] = [
 ];
 
 export function text(id: MessageId, args: MessageArgs = {}, severity: Severity = 'wrong'): string {
-  const { n, m, dir, toward, on, name } = args;
+  const { n, m, dir, toward, on, name, side, rel } = args;
   const bit = severity === 'close' ? 'a bit ' : '';
   switch (id) {
     case 'direction': return 'Wrong direction — start from the other end';
@@ -56,8 +60,10 @@ export function text(id: MessageId, args: MessageArgs = {}, severity: Severity =
     case 'large': return "You're writing large";
     case 'drift': return `Your character is drifting ${dir}`;
     case 'strokeKind': return name ? `This should be a ${name}` : 'This is a different kind of stroke';
+    case 'arrangement': return `This stroke should be ${side} stroke ${n}`;
+    case 'lengthOrder': return `This stroke should be ${rel} than stroke ${n}`;
     // Copy for these comes with the tasks that check them.
-    case 'arrangement': case 'lengthOrder': case 'splitStroke': case 'joinedStrokes': case 'teeEnd':
+    case 'splitStroke': case 'joinedStrokes': case 'teeEnd':
     case 'shouldNotTouch': case 'confusableShape': return id;
   }
 }

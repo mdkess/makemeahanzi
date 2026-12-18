@@ -1,4 +1,5 @@
 // Guided mode: the learner writes one expected stroke at a time. Pure functions over an immutable state.
+import { checkArrangement } from './arrangement';
 import { feedback, finish, gradeStroke } from './checks';
 import { fitFrame, frameScale, IDENTITY, mapStroke, uniformFrame } from './frame';
 import { meanAligned } from './geometry';
@@ -58,8 +59,9 @@ export function gradeWithRelations(
 ): StrokeGrade {
   const own = gradeStroke(ref, k, stroke, frame, frameTrusted, opts);
   const withMine = userByRef.map((s, i) => (i === k ? stroke : s));
-  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, frameScale(frame));
-  return finish(k, [...own.checks, ...rel]);
+  const scale = frameScale(frame);
+  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, scale);
+  return finish(k, [...own.checks, ...rel, ...checkArrangement(ref, k, withMine, scale)]);
 }
 
 export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts: GradeOptions): GuidedResult {
