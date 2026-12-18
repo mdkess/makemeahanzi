@@ -1,6 +1,6 @@
 // Free mode: the learner writes the whole character, then everything is graded at once.
 import { feedback, finish } from './checks';
-import { bboxFrame, fitFrame, IDENTITY, mapStroke } from './frame';
+import { bboxFrame, fitAffine, IDENTITY, mapStroke } from './frame';
 import { meanAligned } from './geometry';
 import { gradeWithRelations } from './guided';
 import { hungarian } from './hungarian';
@@ -51,9 +51,9 @@ export function gradeFree(ref: Reference, strokes: TimedPoint[][], opts: GradeOp
   };
   const pairs = () => assignment.flatMap((r, u) => (r === null ? [] : [{ ref: ref.strokes[r]!.median, user: oriented(u, r) }]));
   if (pairs().length) {
-    frame = fitFrame(pairs());
+    frame = fitAffine(pairs());
     assignment = assign(ref, strokes, frame);
-    if (pairs().length) frame = fitFrame(pairs());
+    if (pairs().length) frame = fitAffine(pairs());
   }
 
   // Relationship checks see each stroke the right way round; a reversed stroke is reported by its direction check.

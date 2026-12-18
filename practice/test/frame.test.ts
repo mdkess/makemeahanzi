@@ -46,3 +46,34 @@ test('frameScale is the square root of the area scale', () => {
   expect(frameScale(uniformFrame(0.5, 10, 10))).toBeCloseTo(0.5);
   expect(frameScale({ a: 0.5, b: 0, c: 0, d: 2, tx: 0, ty: 0 })).toBeCloseTo(1);
 });
+
+import { fitAffine } from '../src/grader/frame';
+import { prepareReference } from '../src/grader/reference';
+import { loadRaw } from './helpers';
+
+const DA = prepareReference(loadRaw('打'));
+const STRETCH: Frame = { a: 0.6, b: 0.12, c: 0, d: 1.5, tx: 40, ty: -20 };
+const near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(Math.max(3, 0.02 * Math.abs(want)));
+
+test('fitAffine recovers a stretched, slanted frame', () => {
+  const pairs = DA.strokes.map((s) => ({ ref: s.median, user: mapStroke(STRETCH, s.median, 'toUser') }));
+  const got = fitAffine(pairs);
+  near(got.a, 0.6); near(got.b, 0.12); near(got.d, 1.5); near(got.tx, 40); near(got.ty, -20);
+});
+
+test('one stroke far out of place hardly moves the fit', () => {
+  const pairs = DA.strokes.map((s, i) => {
+    const user = mapStroke(STRETCH, s.median, 'toUser');
+    return { ref: s.median, user: i === 3 ? user.map((p) => ({ ...p, x: p.x + 200 })) : user };
+  });
+  expect(Math.abs(fitAffine(pairs).tx - 40)).toBeLessThan(15);
+});
+
+test('fitAffine never returns a singular matrix', () => {
+  const line = [{ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 200, y: 200 }];
+  for (const user of [line, [{ x: 5, y: 5 }, { x: 5, y: 5 }], [{ x: 0, y: 0 }, { x: 100, y: 0 }]]) {
+    const f = fitAffine([{ ref: line, user }]);
+    expect(Math.abs(f.a * f.d - f.b * f.c)).toBeGreaterThan(1e-6);
+    expect(Object.values(f).every(Number.isFinite)).toBe(true);
+  }
+});

@@ -68,3 +68,20 @@ test('review fix 3: one reversed stroke does not skew the frame for the others',
   expect(res.grades[1]?.checks.find((c) => c.check === 'direction')?.severity).toBe('wrong');
   for (const u of [0, 2, 3, 4]) expect(res.grades[u]?.severity, `stroke ${u + 1}`).not.toBe('wrong');
 });
+
+import { NO_VARIATION, writeVaried } from '../src/bench/synth';
+
+test('a character written small in a corner, tall and narrow, slanted and turned 8° reads', () => {
+  const rand = mulberry32(7);
+  const strokes = writeVaried(R, rand, { ...NO_VARIATION, wobble: 6 });
+  const rot = (8 * Math.PI) / 180, cos = Math.cos(rot), sin = Math.sin(rot);
+  const moved = strokes.map((s) => s.map((p) => {
+    const x0 = p.x * 0.6, y0 = p.y * 1.5;
+    const x1 = x0 + 0.2 * y0;
+    return { ...p, x: 200 + 0.35 * (cos * x1 - sin * y0), y: 200 + 0.35 * (sin * x1 + cos * y0) };
+  }));
+  const res = gradeFree(R, moved, {});
+  expect(res.assignment).toEqual([0, 1, 2, 3, 4]);
+  expect(res.missing).toEqual([]);
+  expect(res.extra).toEqual([]);
+});
