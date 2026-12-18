@@ -70,10 +70,10 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
   }
   let grade = gradeWithRelations(ref, k, stroke, state.accepted, state.frame, state.frameTrusted, opts);
 
-  const later = grade.severity === 'ok' ? null : laterStroke(ref, k, stroke, state, opts, grade.severity === 'close');
+  const later = laterStroke(ref, k, stroke, state, opts, !readerFails(grade));
   if (later !== null) {
     grade = finish(k, [...grade.checks, {
-      check: 'wrongStroke', severity: 'wrong', score: 0,
+      check: 'wrongStroke', role: 'reader', severity: 'wrong', score: 0,
       feedback: feedback('wrongStroke', 'wrong', stroke[0] ?? null, { n: later + 1 }), detail: { stroke: later + 1 },
     }]);
   }
@@ -107,13 +107,17 @@ export function acceptStroke(state: GuidedState, stroke: TimedPoint[], useForFra
   };
 }
 
-/** A later stroke must fit this much better than the expected one before a "close" stroke is called out. */
+/** A later stroke must fit this much better than the expected one before a stroke the reader passed is called out. */
 const CLOSE_SWAP_MARGIN = 0.5;
 
+/** Does a reader check fail? Only the reader stops a stroke. */
+export const readerFails = (g: StrokeGrade): boolean => g.checks.some((c) => c.role === 'reader' && c.severity === 'wrong');
+
 /**
- * Did the learner draw a later stroke instead of stroke k? For a stroke that already grades wrong, any
- * later stroke that fits better and wouldn't itself be wrong counts. For one that grades close, the later
- * stroke must fit at least twice as well and grade ok, so ordinary sloppiness isn't called out.
+ * Did the learner draw a later stroke instead of stroke k? For a stroke the reader already stops, any
+ * later stroke that fits better and that the reader would pass counts. For one the reader passes, the
+ * later stroke must fit at least twice as well, so ordinary sloppiness isn't called out. Only the reader's
+ * verdicts are used, so the strictness dial doesn't change what is called a wrong stroke.
  */
 function laterStroke(
   ref: Reference, k: number, stroke: TimedPoint[], state: GuidedState, opts: GradeOptions, onlyIfClearlyBetter: boolean,
@@ -125,8 +129,7 @@ function laterStroke(
     const d = meanAligned(inRef, ref.strokes[j]!.median);
     const better = onlyIfClearlyBetter ? d < CLOSE_SWAP_MARGIN * own : d < own;
     if (!better || (best && d >= best.d)) continue;
-    const sev = gradeStroke(ref, j, stroke, state.frame, state.frameTrusted, opts).severity;
-    if (onlyIfClearlyBetter ? sev === 'ok' : sev !== 'wrong') best = { j, d };
+    if (!readerFails(gradeStroke(ref, j, stroke, state.frame, state.frameTrusted, opts))) best = { j, d };
   }
   return best?.j ?? null;
 }

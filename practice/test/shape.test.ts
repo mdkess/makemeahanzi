@@ -9,8 +9,9 @@ import { loadRaw } from './helpers';
 const ref = (ch: string) => prepareReference(loadRaw(ch));
 const timed = (pts: Point[]): TimedPoint[] => pts.map((p, i) => ({ x: p.x, y: p.y, t: i * 8 }));
 
+/** The shape check's severity as its thresholds graded it (the stroke's verdict caps it at close). */
 function shapeOf(r: Reference, i: number, pts: Point[]): Severity {
-  return gradeStroke(r, i, timed(pts), IDENTITY, true, { strictness: 0.5 }).checks.find((c) => c.check === 'shape')!.severity;
+  return gradeStroke(r, i, timed(pts), IDENTITY, true, { strictness: 0.5 }).checks.find((c) => c.check === 'shape')!.graded!;
 }
 
 /** Arc-length position (0..1) of each point of a polyline. */

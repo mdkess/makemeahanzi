@@ -2,20 +2,16 @@ import { readFileSync } from 'node:fs';
 import { prepareReference } from '../src/grader/reference';
 import { gradeStroke } from '../src/grader/checks';
 import { mapStroke, uniformFrame } from '../src/grader/frame';
-import { polylineLength, pointAt, resample } from '../src/grader/geometry';
+import { resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { writeStroke } from '../src/bench/synth';
-import type { Point, TimedPoint } from '../src/grader/types';
-import { loadRaw } from './helpers';
+import type { TimedPoint } from '../src/grader/types';
+import { loadRaw, prefix, timed } from './helpers';
 
 const R = prepareReference(loadRaw('打'));
 const I = uniformFrame(1, 0, 0);
-const timed = (pts: Point[]): TimedPoint[] => pts.map((p, i) => ({ x: p.x, y: p.y, t: i * 8 }));
 const exact = (i: number) => timed(resample(R.strokes[i]!.median, 40));
 const shift = (pts: TimedPoint[], dx: number, dy: number) => pts.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
-/** The first `fraction` of a median, by length. */
-const prefix = (m: Point[], fraction: number): Point[] => resample(
-  [m[0]!, ...m.filter((_, k) => polylineLength(m.slice(0, k + 1)) < fraction * polylineLength(m)), pointAt(m, fraction)], 40);
 
 test('a correct stroke is ok', () => {
   const g = gradeStroke(R, 0, writeStroke(R.strokes[0]!.median, mulberry32(1)), I, true, {});
@@ -45,10 +41,11 @@ test('real 横折s drawn with a mouse get no hook note (尺)', () => {
   }
 });
 
-test('starting far too low is wrong; a little low is close', () => {
+test('starting far too low is close, graded wrong; a little low is close', () => {
   const far = gradeStroke(R, 0, shift(exact(0), 0, 160), I, true, {});
-  expect(far.severity).toBe('wrong');
+  expect(far.severity).toBe('close');
   expect(far.feedback).toMatchObject({ id: 'start', text: 'Start higher' });
+  expect(far.checks.find((c) => c.check === 'start')?.graded).toBe('wrong');
   const near = gradeStroke(R, 0, shift(exact(0), 0, 80), I, true, {});
   expect(near.severity).toBe('close');
   expect(near.feedback).toMatchObject({ id: 'start', text: 'Start a bit higher' });
@@ -56,8 +53,9 @@ test('starting far too low is wrong; a little low is close', () => {
 
 test('a stroke at 45% length is too short', () => {
   const g = gradeStroke(R, 0, timed(prefix(R.strokes[0]!.median, 0.45)), I, true, {});
-  expect(g.severity).toBe('wrong');
-  expect(g.checks.find((c) => c.check === 'length')).toMatchObject({ severity: 'wrong', feedback: { id: 'tooShort' } });
+  expect(g.severity).toBe('close');
+  expect(g.checks.find((c) => c.check === 'length'))
+    .toMatchObject({ severity: 'close', graded: 'wrong', feedback: { id: 'tooShort' } });
 });
 
 test('a whole character written small and offset grades ok in its own frame', () => {

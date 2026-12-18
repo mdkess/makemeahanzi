@@ -4,7 +4,7 @@ import { closestApproach, pointAt, polylineLength } from './geometry';
 import type { MessageArgs, MessageId } from './messages';
 import { classifyPair } from './relations';
 import { thresholds } from './strictness';
-import type { CheckResult, Point, Reference, RelationKind, Severity } from './types';
+import type { CheckResult, CheckRole, Point, Reference, RelationKind, Severity } from './types';
 
 type UserKind = RelationKind | null;
 
@@ -24,6 +24,13 @@ export const JOIN_SLACK = 20;
 
 
 type Verdict = { severity: Severity; id: MessageId; args?: MessageArgs } | null;
+
+/**
+ * Crossing where the reference doesn't, not crossing where it does, and sticking out or not are the
+ * reader's: they change how the character reads. Where a crossing falls, and a gap at a join, are style.
+ */
+const INSTRUCTOR_VERDICTS: MessageId[] = ['crossPosition', 'shouldTouch'];
+const roleOf = (v: Verdict): CheckRole => (v && INSTRUCTOR_VERDICTS.includes(v.id) ? 'instructor' : 'reader');
 
 /**
  * Both cross, but is it in the right place? Compares where the crossing falls along each stroke with the
@@ -98,10 +105,10 @@ export function checkRelations(
       verdict = crossingMoved(ref, k, j, user, T.crossClose, T.crossWrong, detail);
     }
     if (!verdict) {
-      if (refRel || userRel) out.push(result('relation', 'ok', 1, null, detail));
+      if (refRel || userRel) out.push(result('relation', 'reader', 'ok', 1, null, detail));
       return;
     }
-    out.push(result('relation', verdict.severity, verdict.severity === 'wrong' ? 0 : 0.5,
+    out.push(result('relation', roleOf(verdict), verdict.severity, verdict.severity === 'wrong' ? 0 : 0.5,
       feedback(verdict.id, verdict.severity, anchor, { n: j + 1, ...verdict.args }), detail));
   });
   return out;

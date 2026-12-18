@@ -1,5 +1,6 @@
 // Synthetic handwriting generated from reference medians, for testing the grader without a human.
 import { angleOf, closestApproach, dist, pointAt, polylineLength, polylineLength as len, resample } from '../grader/geometry';
+import { classifyPair, REF_TOUCH_DIST } from '../grader/relations';
 import type { Point, Reference, TimedPoint } from '../grader/types';
 
 export interface WriteOptions { wobble?: number; overshoot?: number; points?: number; msPerPoint?: number }
@@ -136,17 +137,50 @@ export function dropHook(ref: Reference, rand: () => number): Mistake | null {
   return { strokes: place(s, rand), target: i, expect: 'missedHook' };
 }
 
-export function shiftStart(ref: Reference, rand: () => number): Mistake | null {
+/**
+ * For the instructor's mistakes: `styleOnly` keeps to mistakes the reader has no reason to stop, so they
+ * measure the instructor alone. Without it, a shifted stroke may land across another stroke, and a
+ * shortened one may lose its hook or a leg: the reader rightly stops those.
+ */
+export interface StyleOptions { styleOnly?: boolean }
+
+/** How far (box units) a moved stroke must stay from a stroke it doesn't cross in the reference. */
+const STYLE_CLEARANCE = 40;
+/** A crossing kept by a moved stroke must lie at least this far (fraction of each stroke) from its ends. */
+const STYLE_CROSS_MARGIN = 0.15;
+
+/** Moving stroke i by (dx, dy) leaves its crossings with the strokes before it as they were, clearly. */
+function keepsCrossings(ref: Reference, i: number, dx: number, dy: number): boolean {
+  const moved = ref.strokes[i]!.median.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  return ref.strokes.slice(0, i).every((other, j) => {
+    const crosses = ref.relations.some((r) => r.kind === 'cross' && ((r.a === i && r.b === j) || (r.a === j && r.b === i)));
+    if (!crosses) return closestApproach(moved, other.median).dist > STYLE_CLEARANCE;
+    const c = classifyPair(moved, other.median, REF_TOUCH_DIST);
+    const inner = (t: number) => t >= STYLE_CROSS_MARGIN && t <= 1 - STYLE_CROSS_MARGIN;
+    return c?.kind === 'cross' && inner(c.ta) && inner(c.tb);
+  });
+}
+
+export function shiftStart(ref: Reference, rand: () => number, opts: StyleOptions = {}): Mistake | null {
   if (ref.strokes.length <= FIRST_FAIR) return null;
   const i = pickIndex(rand, FIRST_FAIR, ref.strokes.length);
   const s = writeInRefSpace(ref, rand, 0.1);
-  const a = rand() * 2 * Math.PI;
+  const drawn = rand() * 2 * Math.PI;
+  // With styleOnly, the first of eight directions (from the one drawn) that keeps the crossings as they were.
+  const a = opts.styleOnly
+    ? Array.from({ length: 8 }, (_, k) => drawn + (k * Math.PI) / 4).find((t) => keepsCrossings(ref, i, 180 * Math.cos(t), 180 * Math.sin(t)))
+    : drawn;
+  if (a === undefined) return null;
   s[i] = translate(s[i]!, 180 * Math.cos(a), 180 * Math.sin(a));
   return { strokes: place(s, rand), target: i, expect: 'start' };
 }
 
-export function shorten(ref: Reference, rand: () => number): Mistake | null {
-  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.length >= 150).map((st) => st.index);
+export function shorten(ref: Reference, rand: () => number, opts: StyleOptions = {}): Mistake | null {
+  // With styleOnly: a stroke with no corner and no hook, whose crossings all lie well inside the part kept.
+  const plain = (st: Reference['strokes'][number]) => st.corners.length === 0 && !st.endHook && !st.hookOptional &&
+    ref.relations.every((r) => r.kind !== 'cross' || (r.a === st.index ? r.ta : r.b === st.index ? r.tb : 0) <= 0.3);
+  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.length >= 150 && (!opts.styleOnly || plain(st)))
+    .map((st) => st.index);
   if (!candidates.length) return null;
   const i = candidates[pickIndex(rand, 0, candidates.length)]!;
   const s = writeInRefSpace(ref, rand, 0.1);

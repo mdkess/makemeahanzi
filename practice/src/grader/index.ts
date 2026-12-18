@@ -2,6 +2,7 @@
 export * from './types';
 export { prepareReference } from './reference';
 export { gradeStroke } from './checks';
+export { READER, STROKE_NAMES, kindCheck } from './reader';
 export { checkRelations } from './relationCheck';
 export { startGuided, gradeGuidedStroke, hintPath, INK_HALF_WIDTH, type GuidedState, type GuidedResult } from './guided';
 export { characterNotes } from './notes';

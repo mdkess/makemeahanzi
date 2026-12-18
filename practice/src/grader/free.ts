@@ -22,6 +22,12 @@ export interface FreeResult {
   extra: number[];
   frame: Frame;
   notes: Feedback[];
+  /**
+   * The reader's verdict on the whole attempt: whether it reads as the character, written by the rules.
+   * `issues` are every failing reader check of a matched stroke, the order issues, and one entry per
+   * missing and per extra stroke; `reads` is true when there are none.
+   */
+  reader: { reads: boolean; issues: Feedback[] };
 }
 
 function assign(ref: Reference, strokes: TimedPoint[][], frame: Frame): (number | null)[] {
@@ -64,7 +70,7 @@ export function gradeFree(ref: Reference, strokes: TimedPoint[][], opts: GradeOp
     const r = assignment[u];
     if (r === null || r === undefined) {
       return finish(-1, [{
-        check: 'wrongStroke', severity: 'wrong', score: 0, feedback: feedback('extra', 'wrong', s[0] ?? null),
+        check: 'wrongStroke', role: 'reader', severity: 'wrong', score: 0, feedback: feedback('extra', 'wrong', s[0] ?? null),
       }]);
     }
     return gradeWithRelations(ref, r, s, userByRef, frame, true, opts);
@@ -80,13 +86,18 @@ export function gradeFree(ref: Reference, strokes: TimedPoint[][], opts: GradeOp
     }
   }
 
+  const missing = ref.strokes.map((_, r) => r).filter((r) => !assignment.includes(r));
+  const extra = assignment.flatMap((r, u) => (r === null ? [u] : []));
+  const issues: Feedback[] = [
+    ...grades.flatMap((g, u) => (assignment[u] === null ? [] : g.checks.flatMap((c) =>
+      c.role === 'reader' && c.severity === 'wrong' && c.feedback ? [c.feedback] : []))),
+    ...orderIssues,
+    ...missing.map((r) => feedback('missing', 'wrong', mapStroke(frame, [ref.strokes[r]!.median[0]!], 'toUser')[0]!, { n: r + 1 })),
+    ...extra.map((u) => feedback('extra', 'wrong', strokes[u]![0] ?? null)),
+  ];
+
   return {
-    assignment,
-    grades,
-    missing: ref.strokes.map((_, r) => r).filter((r) => !assignment.includes(r)),
-    orderIssues,
-    extra: assignment.flatMap((r, u) => (r === null ? [u] : [])),
-    frame,
-    notes: characterNotes(ref, frame),
+    assignment, grades, missing, orderIssues, extra, frame, notes: characterNotes(ref, frame),
+    reader: { reads: issues.length === 0, issues },
   };
 }

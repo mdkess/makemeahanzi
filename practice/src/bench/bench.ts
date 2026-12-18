@@ -28,6 +28,10 @@ const CATEGORIES: Category[] = [
   'swapOrder', 'omitStroke', 'extraStroke', 'wrongStroke', 'addCrossing', 'removeCrossing', 'addHook',
 ];
 
+/** Mistakes the instructor reports and the reader lets through: caught by a close note, never a stop. */
+const INSTRUCTOR_CATEGORIES = ['shiftStart', 'shorten'] as const;
+const isInstructorCategory = (c: Category): boolean => (INSTRUCTOR_CATEGORIES as readonly Category[]).includes(c);
+
 const empty = (): CategoryResult => ({ n: 0, hit: 0, wrong: 0, reasons: {}, examples: [], closeNotes: {} });
 
 function countCloseNotes(r: CategoryResult, grades: (StrokeGrade | null)[]) {
@@ -81,7 +85,13 @@ export function runBench(chars: string[], refs: Map<string, Reference>, seed: nu
       note(report[cat], ok, g.severity === 'wrong' ? `wrong: ${failing(g).join('+')}` : 'no shouldTouch', `${ch} s${m.target + 1}`);
       return;
     }
-    const ok = g.severity === 'wrong' && g.checks.some((c) => c.severity === 'wrong' && [m.expect, ...(m.alsoAccept ?? [])].includes(c.feedback?.id ?? ''));
+    const expected = (c: StrokeGrade['checks'][number]) => [m.expect, ...(m.alsoAccept ?? [])].includes(c.feedback?.id ?? '');
+    if (isInstructorCategory(cat)) {
+      const ok = g.severity !== 'wrong' && g.checks.some((c) => c.severity === 'close' && expected(c));
+      note(report[cat], ok, ok ? '' : g.severity === 'wrong' ? `wrong: ${failing(g).join('+')}` : `no ${m.expect}`, `${ch} s${m.target + 1}`);
+      return;
+    }
+    const ok = g.severity === 'wrong' && g.checks.some((c) => c.severity === 'wrong' && expected(c));
     note(report[cat], ok, ok ? '' : `${g.severity}: ${failing(g).join('+') || 'none'}`, `${ch} s${m.target + 1}`);
   };
 
@@ -98,14 +108,14 @@ export function runBench(chars: string[], refs: Map<string, Reference>, seed: nu
     const free = gradeFree(ref, writeCharacter(ref, rand), opts);
     countCloseNotes(report.correctFree, free.grades);
     const freeBad = free.grades.flatMap((g, u) => (g && g.severity === 'wrong' ? [`s${u + 1}:${failing(g).join('+')}`] : []));
-    const freeOk = !freeBad.length && !free.orderIssues.length && !free.missing.length && !free.extra.length;
+    const freeOk = free.reader.reads;
     note(report.correctFree, freeOk, freeOk ? '' : freeBad[0]?.split(':')[1] ??
       (free.orderIssues.length ? 'order' : free.missing.length ? 'missing' : 'extra'), `${ch} ${freeBad.join(' ')}`);
 
     guidedMistake('reverse', ch, ref, reverseStroke(ref, Math.floor(rand() * ref.strokes.length), rand));
     guidedMistake('dropHook', ch, ref, dropHook(ref, rand));
-    guidedMistake('shiftStart', ch, ref, shiftStart(ref, rand));
-    guidedMistake('shorten', ch, ref, shorten(ref, rand));
+    guidedMistake('shiftStart', ch, ref, shiftStart(ref, rand, { styleOnly: true }));
+    guidedMistake('shorten', ch, ref, shorten(ref, rand, { styleOnly: true }));
     guidedMistake('crossToTee', ch, ref, crossToTee(ref, rand));
     guidedMistake('touchToGap', ch, ref, touchToGap(ref, rand, opts.inkHalfWidth ?? 20));
     guidedMistake('wrongStroke', ch, ref, wrongStrokeMistake(ref, rand));

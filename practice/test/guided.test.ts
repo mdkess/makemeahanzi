@@ -96,12 +96,12 @@ test('review fix 1: a later stroke drawn first is called out even when it would 
   }
 });
 
-test('review fix 2: a crossing moved along the stroke is wrong', () => {
+test('review fix 2: a crossing moved along the stroke is close, graded wrong', () => {
   let state = startGuided(R);
   state = gradeGuidedStroke(state, exact(R, 0), {}).state;
   const res = gradeGuidedStroke(state, shift(exact(R, 1), 0, -140), {});
-  expect(res.grade.severity).toBe('wrong');
-  expect(res.grade.checks.some((c) => c.feedback?.id === 'crossPosition' && c.severity === 'wrong')).toBe(true);
+  expect(res.grade.severity).toBe('close');
+  expect(res.grade.checks.some((c) => c.feedback?.id === 'crossPosition' && c.severity === 'close' && c.graded === 'wrong')).toBe(true);
 });
 
 /** Real 铁 stroke 5 attempts, graded after the learner's own strokes 1-4. */

@@ -131,9 +131,10 @@ export function prepareReference(raw: RawCharacter): Reference {
     const maxCut = relations.filter((r) => r.kind === 'cross' && (r.a === index || r.b === index))
       .reduce((m, r) => Math.min(m, (r.a === index ? r.ta : r.tb) * length - keep), Infinity);
     const trimmed = trimEndTail(trimStartHook(median, Math.max(0, maxCut)));
+    const type = raw.strokeTypes?.[index];
     return {
-      index, median: trimmed, length: polylineLength(trimmed), ...endHookFor(trimmed, raw.strokeTypes?.[index]),
-      corners: cornersOf(trimmed),
+      index, median: trimmed, length: polylineLength(trimmed), ...endHookFor(trimmed, type),
+      corners: cornersOf(trimmed), ...(type !== undefined ? { type } : {}),
     };
   });
   return { character: raw.character, outlines: raw.strokes, strokes, relations };

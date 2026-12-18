@@ -4,23 +4,32 @@ import type { Severity } from './types';
 export type MessageId =
   | 'direction' | 'wrongStroke' | 'shouldCross' | 'shouldNotCross' | 'shouldStickOut' | 'shouldNotStickOut'
   | 'crossPosition' | 'shouldTouch' | 'missedHook' | 'extraHook' | 'start' | 'end' | 'tooShort' | 'tooLong' | 'shape'
-  | 'order' | 'missing' | 'extra' | 'small' | 'large' | 'drift';
+  | 'order' | 'missing' | 'extra' | 'small' | 'large' | 'drift'
+  | 'strokeKind' | 'arrangement' | 'lengthOrder' | 'splitStroke' | 'joinedStrokes' | 'teeEnd' | 'shouldNotTouch'
+  | 'confusableShape';
 
 export interface MessageArgs {
   n?: number; m?: number; dir?: 'higher' | 'lower' | 'left' | 'right' | 'up' | 'down';
   /** crossPosition: which end the crossing should move toward, and on which stroke. */
   toward?: 'start' | 'end'; on?: 'this' | 'other';
+  /** strokeKind: the stroke's name (横折), when its type is known. */
+  name?: string;
 }
 
-/** Earlier wins when two problems are equally severe. */
+/** Earlier wins when two problems are equally severe. Every reader message comes before every instructor one. */
 export const PRIORITY: MessageId[] = [
-  'direction', 'wrongStroke', 'shouldCross', 'shouldNotCross', 'shouldStickOut', 'shouldNotStickOut',
-  'crossPosition', 'shouldTouch', 'missedHook', 'extraHook', 'start', 'end', 'tooShort', 'tooLong', 'shape',
-  'order', 'missing', 'extra', 'small', 'large', 'drift',
+  // The reader's.
+  'direction', 'wrongStroke', 'joinedStrokes', 'splitStroke', 'strokeKind',
+  'shouldCross', 'shouldNotCross', 'shouldStickOut', 'shouldNotStickOut', 'teeEnd', 'shouldNotTouch', 'missedHook',
+  'arrangement', 'lengthOrder', 'confusableShape', 'order', 'missing', 'extra',
+  // The instructor's.
+  'crossPosition', 'shouldTouch', 'extraHook', 'start', 'end', 'tooShort', 'tooLong', 'shape',
+  // End-of-character notes.
+  'small', 'large', 'drift',
 ];
 
 export function text(id: MessageId, args: MessageArgs = {}, severity: Severity = 'wrong'): string {
-  const { n, m, dir, toward, on } = args;
+  const { n, m, dir, toward, on, name } = args;
   const bit = severity === 'close' ? 'a bit ' : '';
   switch (id) {
     case 'direction': return 'Wrong direction — start from the other end';
@@ -46,5 +55,9 @@ export function text(id: MessageId, args: MessageArgs = {}, severity: Severity =
     case 'small': return "You're writing small";
     case 'large': return "You're writing large";
     case 'drift': return `Your character is drifting ${dir}`;
+    case 'strokeKind': return name ? `This should be a ${name}` : 'This is a different kind of stroke';
+    // Copy for these comes with the tasks that check them.
+    case 'arrangement': case 'lengthOrder': case 'splitStroke': case 'joinedStrokes': case 'teeEnd':
+    case 'shouldNotTouch': case 'confusableShape': return id;
   }
 }
