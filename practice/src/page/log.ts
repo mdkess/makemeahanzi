@@ -20,7 +20,7 @@ export function compactGrade(g: StrokeGrade | null) {
   if (!g) return null;
   return {
     refIndex: g.refIndex, severity: g.severity, messageId: g.feedback?.id ?? null, text: g.feedback?.text ?? null,
-    checks: g.checks.map((c) => ({ check: c.check, severity: c.severity, score: r1(c.score * 100) / 100, id: c.feedback?.id ?? null, detail: c.detail })),
+    checks: g.checks.map((c) => ({ check: c.check, role: c.role, severity: c.severity, score: r1(c.score * 100) / 100, id: c.feedback?.id ?? null, detail: c.detail })),
   };
 }
 

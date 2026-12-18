@@ -21,10 +21,10 @@ const options = (selected: Severity) => SEVERITIES.map((v) => `<option${v === se
 function checkTable(checks: CheckResult[]): string {
   const rows = checks.map((c) => {
     const detail = Object.entries(c.detail ?? {}).map(([k, v]) => `${k}=${fmt(v)}`).join(' ');
-    return `<tr class="sev-${c.severity}"><td>${c.check}</td><td>${c.severity}</td><td>${fmt(c.score)}</td>` +
+    return `<tr class="sev-${c.severity}"><td>${c.check}</td><td>${c.role}</td><td>${c.severity}</td><td>${fmt(c.score)}</td>` +
       `<td>${detail}</td><td>${c.feedback?.text ?? ''}</td></tr>`;
   }).join('');
-  return `<table><tr><th>check</th><th>verdict</th><th>score</th><th>detail</th><th>message</th></tr>${rows}</table>`;
+  return `<table><tr><th>check</th><th>role</th><th>verdict</th><th>score</th><th>detail</th><th>message</th></tr>${rows}</table>`;
 }
 
 function thresholdLine(strictness: number): string {

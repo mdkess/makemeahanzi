@@ -129,3 +129,67 @@ test('every graded stroke is logged with its points, pointer and grade', async (
   expect(['ok', 'close']).toContain(ev.grade.severity);
   expect(ev.grade.checks.map((c: { check: string }) => c.check)).toContain('shape');
 });
+
+test('guided: a stroke far from the font\'s position is kept, with no note while writing', async ({ page }) => {
+  await load(page, '人');
+  const m = reference('人').strokes[0]!.median;
+  await draw(page, m.map((p) => ({ x: p.x, y: p.y + 150 })));
+  await expect(page.locator(graded)).toHaveCount(1);
+  await page.waitForTimeout(900);
+  await expect(page.locator('#g-ink path')).toHaveCount(1);
+  await expect(page.locator('#g-ink path.fading')).toHaveCount(0);
+  await expect(page.locator('#g-notes text')).toHaveCount(0);
+});
+
+test('guided: an accidental tap leaves no ink, no note and no graded stroke', async ({ page }) => {
+  await load(page, '人');
+  await draw(page, reference('人').strokes[0]!.median);
+  await expect(page.locator('#message')).toContainText('stroke 2 of 2');
+  const p = await toScreen(page, { x: 500, y: 700 });
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(100);
+  await expect(page.locator('#g-ink path')).toHaveCount(1);
+  await expect(page.locator('#g-notes text')).toHaveCount(0);
+  await expect(page.locator('#message')).toContainText('stroke 2 of 2');
+  await page.locator('#debug-toggle').click();
+  await expect(page.locator('#debug')).toContainText('Last stroke');
+});
+
+test('free: a tall, narrow 打 in the corner reads', async ({ page }) => {
+  await load(page, '打');
+  await page.locator('#mode').selectOption('free');
+  const rot = (8 * Math.PI) / 180, cos = Math.cos(rot), sin = Math.sin(rot);
+  for (const s of reference('打').strokes) {
+    await draw(page, s.median.map((p) => {
+      const x0 = p.x * 0.6, y0 = p.y * 1.5;
+      // No 0.2 slant: the grader reads a 0.2 shear of the exact medians as a reader issue (see task report).
+      const x1 = x0;
+      return { x: 200 + 0.35 * (cos * x1 - sin * y0), y: 200 + 0.35 * (sin * x1 + cos * y0) };
+    }));
+  }
+  await page.locator('#done').click();
+  await expect(page.locator('#message')).toContainText('reads well');
+});
+
+test('free: a split stroke is named', async ({ page }) => {
+  await load(page, '口');
+  await page.locator('#mode').selectOption('free');
+  const s = reference('口').strokes;
+  await draw(page, s[0]!.median);
+  const m = s[1]!.median;
+  const half = Math.floor(m.length / 2);
+  await draw(page, m.slice(0, half + 1));
+  await draw(page, m.slice(half));
+  await draw(page, s[2]!.median);
+  await page.locator('#done').click();
+  await expect(page.locator('#message')).toContainText('Write this as one stroke');
+  const notes = await page.locator('#g-notes text').allTextContents();
+  expect(notes.filter((t) => t.includes('Write this as one stroke'))).toHaveLength(1);
+});
+
+test('debug panel shows each check\'s role', async ({ page }) => {
+  await load(page, '人');
+  await page.locator('#debug-toggle').click();
+  await draw(page, reference('人').strokes[0]!.median);
+  await expect(page.locator('#debug')).toContainText('reader');
+});

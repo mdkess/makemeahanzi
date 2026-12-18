@@ -1,6 +1,6 @@
 // The practice page: choose a character, write it, see how the grader judges each stroke.
 import {
-  characterNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, PRIORITY, startGuided, text,
+  characterNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, PRIORITY, startGuided,
   type Feedback, type Frame, type GuidedState, type Reference, type Severity, type StrokeGrade, type TimedPoint,
 } from '../grader/index';
 import { downloadAttempt } from './attempt';
@@ -119,6 +119,15 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: Stroke
   const before = state.guided;
   const res = gradeGuidedStroke(before, points, { strictness: strictness() });
   const { grade } = res;
+  if (res.ignored) {
+    // An accidental tap: its ink goes, and nothing else about the character changes.
+    path.remove();
+    logEvent('stroke', {
+      character: state.ref.character, mode: 'guided', strictness: strictness(), strokeIndex: before.current,
+      ...info, points: compactPoints(points), grade: null, ignored: true,
+    });
+    return;
+  }
   logEvent('stroke', {
     character: state.ref.character, mode: 'guided', strictness: strictness(), strokeIndex: before.current,
     attempt: before.misses + 1, ...info, points: compactPoints(points), grade: compactGrade(grade),
@@ -129,8 +138,9 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: Stroke
   clear(g.notes);
   setSeverity(path, grade.severity);
   buzz(grade.severity);
-  if (grade.feedback) showNote(g.notes, grade.feedback);
   if (grade.severity === 'wrong') {
+    // Only a real error speaks while writing; style findings wait for the end of the character.
+    if (grade.feedback) showNote(g.notes, grade.feedback);
     fadeOut(path);
     if (res.showHint) flashHint(g.hint, hintPath(res.state));
   }
@@ -165,27 +175,29 @@ function gradeAll(): void {
   state.drawn.forEach((d, u) => {
     const grade = res.grades[u] ?? null;
     d.grade = grade;
-    if (!grade) return;
+    if (!grade) { if (res.ignored.includes(u)) d.path.remove(); return; }
     setSeverity(d.path, grade.severity);
-    if (grade.feedback) showNote(g.notes, grade.feedback);
   });
-  const worst = res.grades.some((gr) => gr?.severity === 'wrong') ? 'wrong'
-    : res.grades.some((gr) => gr?.severity === 'close') ? 'close' : 'ok';
+  const worst = res.reader.reads ? (res.grades.some((gr) => gr?.severity === 'close') ? 'close' : 'ok') : 'wrong';
   buzz(worst);
   state.finished = true;
   state.freeFrame = res.frame;
   state.lastChecks = [];
   showOverlay(g.overlay, ref, res.frame);
-  const lines = [
-    ...res.orderIssues.map((f) => f.text),
-    ...res.missing.map((r) => text('missing', { n: r + 1 })),
-    ...(res.extra.length ? [text('extra')] : []),
-    ...res.notes.map((f) => f.text),
-  ];
-  say(lines.length ? lines.join(' · ') : worst === 'ok' ? `${ref.character} — nicely done` : `${ref.character} — see the notes`);
+  // A split stroke's pieces share one finding: pin each issue once.
+  const seen = new Set<string>();
+  const issues = res.reader.issues.filter((f) => !seen.has(f.text) && seen.add(f.text));
+  if (res.reader.reads) {
+    const notes = res.notes.slice(0, 2);
+    say([`${ref.character} reads well`, ...notes.map((n) => n.text)].join(' · '));
+  } else {
+    for (const f of issues) if (f.anchor) showNote(g.notes, f);
+    say(issues.map((f) => f.text).join(' · '));
+  }
   logEvent('finish', {
     character: ref.character, mode: 'free', strictness: strictness(), verdict: worst, assignment: res.assignment,
-    grades: res.grades.map(compactGrade), missing: res.missing, extra: res.extra,
+    grades: res.grades.map(compactGrade), missing: res.missing, extra: res.extra, ignored: res.ignored,
+    reads: res.reader.reads, readerIssues: issues.map((f) => f.id),
     orderIssues: res.orderIssues.map((f) => f.text), notes: res.notes.map((f) => f.id), frame: compactFrame(res.frame),
   });
   ui.done.hidden = true;
