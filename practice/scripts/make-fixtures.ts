@@ -8,7 +8,7 @@ import { mulberry32 } from '../src/bench/rng';
 import { replayAttempt } from '../src/bench/replay';
 import {
   addCrossing, addHook, crossToTee, dropHook, extraStroke, omitStroke, removeCrossing, reverseStroke, shiftStart,
-  shorten, swapOrder, touchToGap, writeCharacter, wrongStrokeMistake, type Mistake,
+  shorten, swapOrder, touchToGap, writeCharacter, wrongStrokeMistake, splitStroke, joinStrokes, type Mistake,
 } from '../src/bench/synth';
 import type { AttemptFile } from '../src/page/attempt';
 
@@ -52,4 +52,7 @@ for (const ch of ['打', '我', '口']) {
     ['swapOrder', swapOrder(ref, rand)], ['omitStroke', omitStroke(ref, rand)], ['extraStroke', extraStroke(ref, rand)],
   ];
   for (const [name, m] of free) if (m) save(`${tag}-${name}`, ref, 'free', m.strokes);
+  // Drawn after the others so adding them leaves the older fixtures' strokes as they were.
+  const later: [string, Mistake | null][] = [['splitStroke', splitStroke(ref, rand)], ['joinStrokes', joinStrokes(ref, rand)]];
+  for (const [name, m] of later) if (m) save(`${tag}-${name}`, ref, 'guided', m.strokes.slice(0, m.target + 1), m.target, m.expect);
 }
