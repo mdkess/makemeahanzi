@@ -119,11 +119,22 @@ function crossProtrusion(ref: Reference, k: number, j: number): number {
 }
 
 /**
+ * The learner's size for the reader's tee and touch rules on two strokes: their own lengths against the
+ * reference's. Used while the frame is untrusted: fitted to one stroke, it takes a wrong-shaped stroke's size
+ * for the writing's (人's long 撇 written as 入's short one puts it at 1.3 for writing at 0.75).
+ */
+function pairScale(ref: Reference, k: number, j: number, mine: Point[], other: Point[]): number {
+  return (polylineLength(mine) + polylineLength(other)) / (ref.strokes[k]!.length + ref.strokes[j]!.length);
+}
+
+/**
  * Relationship checks between reference stroke `k` and every other stroke the learner has drawn.
- * `userByRef[i]` is the learner's stroke for reference stroke i (learner coordinates), or null.
+ * `userByRef[i]` is the learner's stroke for reference stroke i (learner coordinates), or null. `scale` is the
+ * frame's; with `frameTrusted` false, the tee and touch rules measure against the two strokes' own size instead.
  */
 export function checkRelations(
   ref: Reference, k: number, userByRef: (Point[] | null)[], inkHalfWidth: number, strictness?: number, scale = 1,
+  frameTrusted = true,
 ): CheckResult[] {
   const T = thresholds(strictness);
   const mine = userByRef[k];
@@ -143,14 +154,15 @@ export function checkRelations(
     const endDist = refRel?.kind === 'cross' ? Math.min(inkTouch, crossProtrusion(ref, k, j) * scale) : inkTouch;
     const userRel = classifyPair(mine, other, joinDist, endDist, refRel?.kind === 'cross' ? 0 : undefined);
     let verdict = judge(refRel?.kind ?? null, userRel?.kind ?? null);
+    const ruleScale = frameTrusted ? scale : pairScale(ref, k, j, mine, other);
     if (!verdict && refRel?.kind === 'tee' && userRel?.kind === 'tee') {
-      verdict = teeDirection(refRel, userRel.first === 'a' ? k : j, refRel.b === k ? userRel.ta : userRel.tb, k, userByRef, scale);
+      verdict = teeDirection(refRel, userRel.first === 'a' ? k : j, refRel.b === k ? userRel.ta : userRel.tb, k, userByRef, ruleScale);
     }
     const rule = ref.rules?.touch?.find((t) => (t.a === k && t.b === j) || (t.a === j && t.b === k));
     const near = rule ? closestApproach(mine, other) : null;
-    if (rule && near) verdict = touchRule(rule.must, near.dist / scale, verdict);
+    if (rule && near) verdict = touchRule(rule.must, near.dist / ruleScale, verdict);
     const anchor = pointAt(mine, userRel?.ta ?? near?.ta ?? 0.5);
-    const detail: Record<string, number> = { stroke: j + 1, ...(near ? { gap: near.dist / scale } : {}) };
+    const detail: Record<string, number> = { stroke: j + 1, ...(near ? { gap: near.dist / ruleScale } : {}) };
     if (!verdict && refRel?.kind === 'cross' && userRel?.kind === 'cross') {
       const user = { tk: userRel.ta, tj: userRel.tb, lenK: polylineLength(mine) / scale, lenJ: polylineLength(other) / scale };
       verdict = crossingMoved(ref, k, j, user, T.crossClose, T.crossWrong, detail);

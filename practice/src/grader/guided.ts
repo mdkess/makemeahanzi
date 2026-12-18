@@ -66,7 +66,7 @@ export function gradeWithRelations(
   const own = gradeStroke(ref, k, stroke, frame, frameTrusted, opts);
   const withMine = userByRef.map((s, i) => (i === k ? stroke : s));
   const scale = frameScale(frame);
-  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, scale);
+  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, scale, frameTrusted);
   return finish(k, [...own.checks, ...rel, ...checkArrangement(ref, k, withMine, scale)]);
 }
 

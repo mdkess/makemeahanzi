@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { CONFUSABLE_GROUPS, CONFUSABLE_RULES } from '../src/grader/confusables';
 import { gradeFree } from '../src/grader/free';
+import { readerFails } from '../src/grader/guided';
 import { text, type MessageId } from '../src/grader/messages';
 import { prepareReference } from '../src/grader/reference';
 import type { Reference } from '../src/grader/types';
@@ -61,6 +62,18 @@ describe('confusable characters', () => {
         const ids = res.reader.issues.map((i) => i.id);
         expect(res.reader.reads, `${y} as ${x}, seed ${seed}`).toBe(false);
         expect(ids.some((id) => want.includes(id)), `${y} as ${x}, seed ${seed}: ${ids.join(', ')}`).toBe(true);
+      }
+    });
+
+  test.each(orderedPairs.filter(([x, y]) => DISTINGUISHED_BY[`${y} as ${x}`]))(
+    'guided mode does not read %s in writing of %s either', (x, y) => {
+      for (let seed = 1; seed <= 3; seed++) {
+        const written = writeVaried(ref(y), mulberry32(seed), HALF_NATURAL);
+        const grades = gradeEveryStroke(ref(x), written, { strictness: 0.5 });
+        // Guided mode takes exactly the reference's strokes: it never finishes a character a stroke short, and
+        // takes no stroke past its last (犬 for 大 can't be written there).
+        const caught = grades.some(readerFails) || written.length !== ref(x).strokes.length;
+        expect(caught, `${y} as ${x}, seed ${seed}: ${grades.map((g) => g.severity).join(' ')}`).toBe(true);
       }
     });
 
