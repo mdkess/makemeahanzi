@@ -67,7 +67,7 @@ export function text(id: MessageId, args: MessageArgs = {}, severity: Severity =
     case 'splitStroke': return 'Write this as one stroke';
     case 'joinedStrokes': return `These are two strokes — lift the pen after stroke ${n}`;
     case 'teeEnd': return on === 'other' ? `Stroke ${n} should end on this stroke` : `This stroke should end on stroke ${n}`;
-    case 'shouldNotTouch': return `This stroke shouldn't touch stroke ${n}`;
+    case 'shouldNotTouch': return `This stroke should stay clear of stroke ${n}`;
     case 'confusableShape': return `This looks like ${like}: make it ${make}`;
   }
 }

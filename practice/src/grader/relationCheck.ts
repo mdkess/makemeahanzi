@@ -100,15 +100,14 @@ function teeDirection(
 
 /**
  * A confusable touch rule on strokes k and j, given the learner's gap between them (reference units). A
- * rule that they touch fails on a gap, and is the reader's then (the plain relation check calls a gap at a
- * join only a note); a rule that they don't fails on a touch, unless the reader already fails the pair.
+ * rule that they touch fails on a gap wider than READER.touchMustGap, and is the reader's then (the plain
+ * relation check calls a gap at a join only a note); a rule that they stay apart fails on a gap narrower
+ * than READER.touchMustNotGap. Either keeps a failure the reader already has for the pair, which says more.
  */
 function touchRule(must: boolean, gap: number, verdict: Verdict): Verdict {
-  const touches = gap <= READER.touchRuleGap;
-  if (must && !touches) return { severity: 'wrong', id: 'shouldTouch', role: 'reader' };
-  if (!must && touches && !(verdict?.severity === 'wrong' && roleOf(verdict) === 'reader')) {
-    return { severity: 'wrong', id: 'shouldNotTouch' };
-  }
+  if (verdict?.severity === 'wrong' && roleOf(verdict) === 'reader') return verdict;
+  if (must && gap > READER.touchMustGap) return { severity: 'wrong', id: 'shouldTouch', role: 'reader' };
+  if (!must && gap < READER.touchMustNotGap) return { severity: 'wrong', id: 'shouldNotTouch' };
   return verdict;
 }
 
@@ -140,7 +139,7 @@ export function checkRelations(
     const near = rule ? closestApproach(mine, other) : null;
     if (rule && near) verdict = touchRule(rule.must, near.dist / scale, verdict);
     const anchor = pointAt(mine, userRel?.ta ?? near?.ta ?? 0.5);
-    const detail: Record<string, number> = { stroke: j + 1 };
+    const detail: Record<string, number> = { stroke: j + 1, ...(near ? { gap: near.dist / scale } : {}) };
     if (!verdict && refRel?.kind === 'cross' && userRel?.kind === 'cross') {
       const user = { tk: userRel.ta, tj: userRel.tb, lenK: polylineLength(mine) / scale, lenJ: polylineLength(other) / scale };
       verdict = crossingMoved(ref, k, j, user, T.crossClose, T.crossWrong, detail);

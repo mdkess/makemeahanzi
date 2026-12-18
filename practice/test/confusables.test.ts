@@ -110,7 +110,7 @@ describe('guided mode', () => {
     const grades = gradeEveryStroke(ref('己'), writeVaried(ref('巳'), mulberry32(1), HALF_NATURAL), { strictness: 0.5 });
     expect(grades.slice(0, 2).map((g) => g.severity)).not.toContain('wrong');
     expect(grades[2]!.checks.find((c) => c.feedback?.id === 'shouldNotTouch')).toMatchObject({ role: 'reader', severity: 'wrong' });
-    expect(grades[2]!.feedback?.text).toBe("This stroke shouldn't touch stroke 1");
+    expect(grades[2]!.feedback?.text).toBe('This stroke should stay clear of stroke 1');
   });
 
   test('a 于 hook on 干\'s vertical stops it', () => {
@@ -130,9 +130,29 @@ describe('guided mode', () => {
 test('copy for the confusable messages', () => {
   expect(text('teeEnd', { n: 2, on: 'this' })).toBe('This stroke should end on stroke 2');
   expect(text('teeEnd', { n: 2, on: 'other' })).toBe('Stroke 2 should end on this stroke');
-  expect(text('shouldNotTouch', { n: 1 })).toBe("This stroke shouldn't touch stroke 1");
+  expect(text('shouldNotTouch', { n: 1 })).toBe('This stroke should stay clear of stroke 1');
   expect(text('confusableShape', { like: '曰', make: 'taller' })).toBe('This looks like 曰: make it taller');
 });
+
+test('each character with a confusable rule, written naturally, is almost never stopped by it', () => {
+  // Full NATURAL_VARIATION, per character: a pooled rate would hide one character stopped often.
+  const SEEDS = 60;
+  const RULE_IDS: MessageId[] = ['shouldTouch', 'shouldNotTouch', 'confusableShape', 'extraHook', 'teeEnd'];
+  const ruled = (f: { id: MessageId } | null | undefined) => !!f && RULE_IDS.includes(f.id);
+  const over: string[] = [];
+  for (const ch of ['巳', '已', '己', '日', '曰', '干', '于']) {
+    const r = ref(ch);
+    let free = 0, guided = 0;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const written = writeVaried(r, mulberry32(seed), NATURAL_VARIATION);
+      if (gradeFree(r, written, { strictness: 0.5 }).reader.issues.some(ruled)) free++;
+      const grades = gradeEveryStroke(r, written, { strictness: 0.5 });
+      if (grades.some((g) => g.checks.some((c) => c.role === 'reader' && c.severity === 'wrong' && ruled(c.feedback)))) guided++;
+    }
+    if (free / SEEDS > 0.02 || guided / SEEDS > 0.02) over.push(`${ch}: free ${free}/${SEEDS}, guided ${guided}/${SEEDS}`);
+  }
+  expect(over).toEqual([]);
+}, 120_000);
 
 test('natural variation is almost never stopped for tee direction or confusable rules', () => {
   const pool: string[] = JSON.parse(readFileSync('public/data/pool.json', 'utf8'));

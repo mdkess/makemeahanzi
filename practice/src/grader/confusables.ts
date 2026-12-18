@@ -15,8 +15,8 @@ export interface ReaderRules {
   /** Height ÷ width of the learner's whole writing must stay within these. */
   aspect?: { min?: number; max?: number };
   /**
-   * Strokes `a` and `b` must touch (`must: true`) or must not (`must: false`). Touching is judged at
-   * READER.touchRuleGap, not at the relation checks' join distance.
+   * Strokes `a` and `b` must touch (`must: true`) or must stay apart (`must: false`), judged by their gap
+   * against READER.touchMustGap and READER.touchMustNotGap, not at the relation checks' join distance.
    */
   touch?: { a: number; b: number; must: boolean }[];
   /** An added hook on these strokes changes the reading: their extra-hook check is the reader's, and fails. */
@@ -24,14 +24,15 @@ export interface ReaderRules {
 }
 
 /**
- * 日 is tall (height ÷ width 1.68 in the reference) and 曰 squat (1.02): the limit between them is the
- * geometric mean, 1.31. In 巳 stroke 3 closes up to stroke 1 (their medians 41 units apart); in 己 (230)
- * and 已 (179) it doesn't. 于's 竖钩 written on 干's vertical makes it 于.
+ * 日 is tall (height ÷ width 1.68 in the reference) and 曰 squat (1.02). Each has its own limit, leaving a
+ * band between them where either passes: over 300 natural writings 日 stays above 1.22 in 99% and 曰 below
+ * 1.36 in all, while 曰 written for 日 at half natural variation reaches 1.16 and 日 written for 曰 1.69 at
+ * least. In 巳 stroke 3 closes up to stroke 1 (their medians 41 units apart); in 己 (230) and 已 (179) it
+ * doesn't. 于's 竖钩 written on 干's vertical makes it 于.
  */
-const SHAPE_LIMIT_日_曰 = 1.31;
 export const CONFUSABLE_RULES: Record<string, ReaderRules> = {
-  '日': { aspect: { min: SHAPE_LIMIT_日_曰 } },
-  '曰': { aspect: { max: SHAPE_LIMIT_日_曰 } },
+  '日': { aspect: { min: 1.19 } },
+  '曰': { aspect: { max: 1.45 } },
   '己': { touch: [{ a: 0, b: 2, must: false }] },
   '已': { touch: [{ a: 0, b: 2, must: false }] },
   '巳': { touch: [{ a: 0, b: 2, must: true }] },

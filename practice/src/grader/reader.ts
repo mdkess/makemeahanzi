@@ -28,10 +28,15 @@ export const READER = {
   joinedGain: 0.6,
   joinedLength: 1.3,
   /**
-   * A confusable touch rule (巳's stroke 3 closing up to stroke 1, or 己's and 已's not): strokes this close
-   * (reference units) touch. Between 巳's reference gap (41) and 已's (179), about their geometric mean.
+   * Confusable touch rules (巳's stroke 3 closes up to stroke 1; 己's and 已's don't), each with its own limit
+   * (reference units), leaving a band between where either reading passes. A rule that the strokes touch
+   * fails only on a gap wider than `touchMustGap`; a rule that they stay apart fails only on a gap narrower
+   * than `touchMustNotGap`. Measured over 300 natural writings: 巳's gap is under 137 in 98% of them, 已's
+   * over 85 in 99%; and half-natural partners still fail (seeds 1–3: 已 written for 巳 151 and up; 巳 for
+   * 己 74 at most).
    */
-  touchRuleGap: 90,
+  touchMustGap: 145,
+  touchMustNotGap: 80,
   /**
    * A learner tee the other way round from the reference's counts when the end that should lie on the other
    * stroke is at least this far from it (reference units). Natural writing keeps it within about 80; 入
