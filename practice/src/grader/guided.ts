@@ -1,11 +1,12 @@
 // Guided mode: the learner writes one expected stroke at a time. Pure functions over an immutable state.
 import { checkArrangement } from './arrangement';
 import { feedback, finish, gradeStroke } from './checks';
+import { isTap, joinedCheck, joinPoint, splitCheck, withFinding } from './continuity';
 import { fitFrame, frameScale, IDENTITY, mapStroke, uniformFrame } from './frame';
-import { meanAligned } from './geometry';
+import { dedupe, meanAligned } from './geometry';
 import { checkRelations } from './relationCheck';
 import { thresholds } from './strictness';
-import type { Frame, GradeOptions, Point, Reference, StrokeGrade, TimedPoint } from './types';
+import type { CheckResult, Frame, GradeOptions, Point, Reference, StrokeGrade, TimedPoint } from './types';
 
 export const INK_HALF_WIDTH = 20;
 
@@ -21,7 +22,11 @@ export interface GuidedState {
   outOfFrame: number[];
 }
 
-export interface GuidedResult { grade: StrokeGrade; state: GuidedState; showHint: boolean; done: boolean }
+/**
+ * `ignored`: the stroke was a tap, not a stroke. Nothing was graded, the state is unchanged, and the grade
+ * is ok with no checks.
+ */
+export interface GuidedResult { grade: StrokeGrade; state: GuidedState; showHint: boolean; done: boolean; ignored: boolean }
 
 const FRAME_TRUST_STROKES = 2;
 /** A single stroke this long (reference units) is enough for a provisional frame. */
@@ -67,12 +72,16 @@ export function gradeWithRelations(
 export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts: GradeOptions): GuidedResult {
   const { ref } = state;
   const k = state.current;
-  if (k >= ref.strokes.length) {
-    return { grade: finish(k, []), state, showHint: false, done: true };
+  const done = k >= ref.strokes.length;
+  if (done || isTap(stroke)) {
+    return { grade: finish(k, []), state, showHint: false, done, ignored: !done };
   }
   let grade = gradeWithRelations(ref, k, stroke, state.accepted, state.frame, state.frameTrusted, opts);
+  grade = continuity(ref, k, stroke, state.frame, grade);
 
-  const later = laterStroke(ref, k, stroke, state, opts, !readerFails(grade));
+  // A stroke written in pieces or run into the next is already explained; it is not a later stroke.
+  const continuous = !grade.checks.some((c) => (c.check === 'joined' || c.check === 'split') && c.severity === 'wrong');
+  const later = continuous ? laterStroke(ref, k, stroke, state, opts, !readerFails(grade)) : null;
   if (later !== null) {
     grade = finish(k, [...grade.checks, {
       check: 'wrongStroke', role: 'reader', severity: 'wrong', score: 0,
@@ -84,13 +93,31 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
     const misses = state.misses + 1;
     return {
       grade, state: { ...state, misses },
-      showHint: misses >= thresholds(opts.strictness).autoHintAfter, done: false,
+      showHint: misses >= thresholds(opts.strictness).autoHintAfter, done: false, ignored: false,
     };
   }
 
   const next = acceptStroke(state, stroke);
-  return { grade, state: next, showHint: false, done: next.current >= ref.strokes.length };
+  return { grade, state: next, showHint: false, done: next.current >= ref.strokes.length, ignored: false };
 }
+
+/**
+ * The rule of continuous strokes, for stroke k: first, did the learner run strokes k and k + 1 together?
+ * If not, and the stroke is the wrong kind, is it only the first piece of stroke k? Either finding
+ * replaces the kind failure, which it explains.
+ */
+function continuity(ref: Reference, k: number, stroke: TimedPoint[], frame: Frame, grade: StrokeGrade): StrokeGrade {
+  const inRef = dedupe(mapStroke(frame, stroke, 'toRef'));
+  const joined = joinedCheck(ref, k, inRef);
+  if (joined) return withFinding(grade, placed(joined, joinPoint(ref, k, stroke)));
+  if (!grade.checks.some((c) => c.check === 'kind' && c.severity === 'wrong')) return grade;
+  const split = splitCheck(ref.strokes[k]!, inRef);
+  // A piece is pointed at where the pen came up.
+  return split ? withFinding(grade, placed(split, stroke[stroke.length - 1]!)) : grade;
+}
+
+const placed = (c: CheckResult, at: Point): CheckResult =>
+  ({ ...c, feedback: c.feedback && { ...c.feedback, anchor: { x: at.x, y: at.y } } });
 
 /**
  * Takes `stroke` as the learner's current stroke and moves on, refitting the frame. With `useForFrame`

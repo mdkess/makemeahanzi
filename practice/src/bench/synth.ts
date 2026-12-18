@@ -1,5 +1,6 @@
 // Synthetic handwriting generated from reference medians, for testing the grader without a human.
 import { angleOf, closestApproach, dist, pointAt, polylineLength, polylineLength as len, resample } from '../grader/geometry';
+import { SPLIT_MAX_PREFIX } from '../grader/continuity';
 import { classifyPair, REF_TOUCH_DIST } from '../grader/relations';
 import type { Point, Reference, TimedPoint } from '../grader/types';
 
@@ -298,6 +299,47 @@ export function removeCrossing(ref: Reference, rand: () => number): Mistake | nu
   s[k] = writeStroke(part, rand, { overshoot: 0 });
   // A shortened stroke whose ink still reaches the other stroke is told to stick out past it: also right.
   return { strokes: place(s, rand), target: k, expect: 'shouldCross', alsoAccept: ['shouldStickOut'] };
+}
+
+/** The part of a median between arc-length fractions `from` and `to`. */
+function medianPart(m: Point[], from: number, to: number): Point[] {
+  const total = len(m);
+  const inside = m.filter((_, k) => {
+    const at = len(m.slice(0, k + 1)) / total;
+    return at > from && at < to;
+  });
+  return [pointAt(m, from), ...inside, pointAt(m, to)];
+}
+
+/** A split's first piece is at least this much of the stroke: an earlier corner is a lead-in, not a part. */
+const SPLIT_MIN_PREFIX = 0.2;
+
+/**
+ * Writes a stroke that turns a corner as two strokes, lifting the pen at its first corner (日's 横折 as 横,
+ * 竖). Only a corner with a real part of the stroke on each side: a hook written on its own is a missed hook.
+ * Like the other mistakes judged by where the stroke is, it targets a stroke after the frame is trusted.
+ */
+export function splitStroke(ref: Reference, rand: () => number): Mistake | null {
+  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.corners.length > 0 &&
+    st.corners[0]! >= SPLIT_MIN_PREFIX && st.corners[0]! <= SPLIT_MAX_PREFIX).map((st) => st.index);
+  if (!candidates.length) return null;
+  const i = candidates[pickIndex(rand, 0, candidates.length)]!;
+  const r = ref.strokes[i]!, c = r.corners[0]!;
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const first = writeStroke(medianPart(r.median, 0, c), rand);
+  const second = writeStroke(medianPart(r.median, c, 1), rand);
+  s.splice(i, 1, first, second);
+  return { strokes: place(s, rand), target: i, expect: 'splitStroke' };
+}
+
+/** Writes two consecutive strokes as one, the pen running straight from the end of the first to the start of the second. */
+export function joinStrokes(ref: Reference, rand: () => number): Mistake | null {
+  if (ref.strokes.length < 2) return null;
+  const k = pickIndex(rand, 0, ref.strokes.length - 1);
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const both = [...ref.strokes[k]!.median, ...ref.strokes[k + 1]!.median];
+  s.splice(k, 2, writeStroke(both, rand, { points: 80 }));
+  return { strokes: place(s, rand), target: k, expect: 'joinedStrokes' };
 }
 
 /** Adds a flick to the end of a long stroke that has no hook. */

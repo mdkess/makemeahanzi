@@ -1,4 +1,5 @@
 // Replays a saved attempt (fixture) through the grader, giving per-stroke and whole-character verdicts.
+import { finish } from '../grader/checks';
 import { gradeFree } from '../grader/free';
 import { acceptStroke, gradeGuidedStroke, readerFails, startGuided, type GuidedState } from '../grader/guided';
 import type { GradeOptions, Reference, Severity, StrokeGrade, TimedPoint } from '../grader/types';
@@ -25,7 +26,8 @@ export function replayAttempt(ref: Reference, mode: 'guided' | 'free', strokes: 
     return { strokes: grades, character: grades.some(readerFails) ? 'wrong' : anyFinding(grades) ? 'close' : 'ok' };
   }
   const res = gradeFree(ref, strokes, { strictness });
-  const grades = res.grades.map((g) => g!);
+  // A tap is ignored: like guided mode's, its grade is ok with no checks.
+  const grades = res.grades.map((g) => g ?? finish(-1, []));
   const character: Severity = !res.reader.reads ? 'wrong' : anyFinding(grades) || res.notes.length > 0 ? 'close' : 'ok';
   return { strokes: grades, character };
 }
@@ -37,11 +39,14 @@ export function replayAttempt(ref: Reference, mode: 'guided' | 'free', strokes: 
  */
 export function replayEvery(ref: Reference, strokes: TimedPoint[][], opts: GradeOptions): { grades: StrokeGrade[]; state: GuidedState } {
   let state = startGuided(ref);
-  const grades = strokes.slice(0, ref.strokes.length).map((s) => {
+  const grades: StrokeGrade[] = [];
+  // Until every reference stroke is on the page; a tap is ignored and leaves the state as it was.
+  for (const s of strokes) {
+    if (state.current >= ref.strokes.length) break;
     const res = gradeGuidedStroke(state, s, opts);
     state = res.grade.severity === 'wrong' ? acceptStroke(state, s, false) : res.state;
-    return res.grade;
-  });
+    grades.push(res.grade);
+  }
   return { grades, state };
 }
 

@@ -62,8 +62,10 @@ export function text(id: MessageId, args: MessageArgs = {}, severity: Severity =
     case 'strokeKind': return name ? `This should be a ${name}` : 'This is a different kind of stroke';
     case 'arrangement': return `This stroke should be ${side} stroke ${n}`;
     case 'lengthOrder': return `This stroke should be ${rel} than stroke ${n}`;
+    case 'splitStroke': return 'Write this as one stroke';
+    case 'joinedStrokes': return `These are two strokes — lift the pen after stroke ${n}`;
     // Copy for these comes with the tasks that check them.
-    case 'splitStroke': case 'joinedStrokes': case 'teeEnd':
+    case 'teeEnd':
     case 'shouldNotTouch': case 'confusableShape': return id;
   }
 }
