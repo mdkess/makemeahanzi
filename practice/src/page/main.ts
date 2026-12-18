@@ -1,6 +1,6 @@
 // The practice page: choose a character, write it, see how the grader judges each stroke.
 import {
-  characterNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, PRIORITY, startGuided,
+  characterNotes, endNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, startGuided,
   type Feedback, type Frame, type GuidedState, type Reference, type Severity, type StrokeGrade, type TimedPoint,
 } from '../grader/index';
 import { downloadAttempt } from './attempt';
@@ -93,11 +93,16 @@ async function show(input: string): Promise<boolean> {
 
 const showRandom = async () => { await show(await randomCharacter()); };
 
-/** The one or two most useful notes from a finished character. */
-function topNotes(grades: StrokeGrade[]): Feedback[] {
-  const notes = grades.flatMap((gr) => (gr.feedback ? [gr.feedback] : []));
-  const rank = (f: Feedback) => (f.severity === 'wrong' ? 0 : 1) * 100 + PRIORITY.indexOf(f.id);
-  return notes.sort((a, b) => rank(a) - rank(b)).slice(0, 2);
+/**
+ * The notes that end a character that reads, from its strokes' grades and its own notes. A note points at
+ * its stroke: only the strokes whose findings made the notes get the quiet mark; other close strokes look ok.
+ */
+function showEndNotes(grades: (StrokeGrade | null)[], character: Feedback[]): Feedback[] {
+  const shown = endNotes(grades.filter((gr) => gr && gr.severity !== 'wrong'), character);
+  for (const d of state.drawn) {
+    if (d.grade?.severity === 'close') setSeverity(d.path, d.grade.feedback && shown.includes(d.grade.feedback) ? 'close' : 'ok');
+  }
+  return shown;
 }
 
 function finishCharacter(): void {
@@ -105,11 +110,7 @@ function finishCharacter(): void {
   if (!ref || !guided) return;
   state.finished = true;
   showOverlay(g.overlay, ref, guided.frame);
-  const grades = state.drawn.flatMap((d) => (d.grade && d.grade.severity !== 'wrong' ? [d.grade] : []));
-  const shown = topNotes(grades);
-  // The note points at its stroke: only the strokes whose findings made the notes get the quiet mark.
-  for (const d of state.drawn) if (d.grade?.feedback && shown.includes(d.grade.feedback)) setSeverity(d.path, 'close');
-  const notes = [...shown, ...characterNotes(ref, guided.frame)];
+  const notes = showEndNotes(state.drawn.map((d) => d.grade), characterNotes(ref, guided.frame));
   say(notes.length ? notes.map((n) => n.text).join(' · ') : `${ref.character} — nicely done`);
   logEvent('finish', {
     character: ref.character, mode: 'guided', verdict: characterVerdict(), notes: notes.map((n) => n.id),
@@ -192,9 +193,11 @@ function gradeAll(): void {
   const seen = new Set<string>();
   const issues = res.reader.issues.filter((f) => !seen.has(f.text) && seen.add(f.text));
   if (res.reader.reads) {
-    const notes = res.notes.slice(0, 2);
+    const notes = showEndNotes(res.grades, res.notes);
     say([`${ref.character} reads well`, ...notes.map((n) => n.text)].join(' · '));
   } else {
+    // No notes while the character doesn't read: its close strokes look ok, and only the reader speaks.
+    showEndNotes([], []);
     for (const f of issues) if (f.anchor) showNote(g.notes, f);
     say(issues.length ? issues.map((f) => f.text).join(' · ') : `${ref.character} — see the notes`);
   }

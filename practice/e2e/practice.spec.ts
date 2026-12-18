@@ -225,3 +225,51 @@ test('debug panel shows each check\'s role', async ({ page }) => {
   await expect(page.locator('#debug tr.sev-ok td:nth-child(2)', { hasText: /^reader$/ }).first()).toBeVisible();
   await expect(page.locator('#debug tr.sev-ok td:nth-child(2)', { hasText: /^instructor$/ }).first()).toBeVisible();
 });
+
+/** A polyline turned by `deg` degrees about its first point. */
+const tilt = (m: { x: number; y: number }[], deg: number) => {
+  const a = (deg * Math.PI) / 180, o = m[0]!;
+  return m.map((p) => ({
+    x: o.x + (p.x - o.x) * Math.cos(a) - (p.y - o.y) * Math.sin(a),
+    y: o.y + (p.x - o.x) * Math.sin(a) + (p.y - o.y) * Math.cos(a),
+  }));
+};
+
+test('free: a character that reads shows the note behind its close stroke, and marks only that stroke', async ({ page }) => {
+  await load(page, '打');
+  await page.locator('#mode').selectOption('free');
+  const strokes = reference('打').strokes.map((s) => s.median);
+  for (const [i, m] of strokes.entries()) await draw(page, i === 0 ? tilt(m, 20) : m);
+  await page.locator('#done').click();
+  await expect(page.locator('#message')).toHaveText('打 reads well · End a bit higher');
+  await expect(page.locator('#g-ink path.close')).toHaveCount(1);
+  await expect(page.locator('#g-ink path').nth(0)).toHaveClass(/\bclose\b/);
+});
+
+test('free: of many close strokes, only the two behind the notes are marked', async ({ page }) => {
+  await load(page, '打');
+  await page.locator('#mode').selectOption('free');
+  const strokes = reference('打').strokes.map((s) => s.median);
+  // 丁's 竖钩 turned 25° about its start: every stroke gets a close note, and two are shown.
+  for (const [i, m] of strokes.entries()) await draw(page, i === 4 ? tilt(m, 25) : m);
+  await page.locator('#done').click();
+  const notes = (await page.locator('#message').innerText()).split(' · ');
+  expect(notes[0]).toBe('打 reads well');
+  expect(notes.slice(1)).toHaveLength(2);
+  await expect(page.locator('#g-ink path.close')).toHaveCount(2);
+  await expect(page.locator('#g-ink path.ok')).toHaveCount(3);
+});
+
+test('guided: small writing with two stroke notes ends with two notes, not four', async ({ page }) => {
+  await load(page, '十');
+  const R = reference('十');
+  const half = (m: { x: number; y: number }[]) => m.map((p) => ({ x: 100 + p.x * 0.5, y: 100 + p.y * 0.5 }));
+  await draw(page, half(tilt(R.strokes[0]!.median, 25)));
+  await draw(page, half(R.strokes[1]!.median));
+  await expect(page.locator('#g-overlay')).toBeVisible();
+  // Its strokes' notes (an end, the crossing) outrank "You're writing small" and the drift.
+  const notes = (await page.locator('#message').innerText()).split(' · ');
+  expect(notes).toHaveLength(2);
+  expect(notes.join(' · ')).not.toContain('small');
+  await expect(page.locator('#g-ink path.close')).toHaveCount(2);
+});
