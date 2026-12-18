@@ -273,3 +273,33 @@ test('guided: small writing with two stroke notes ends with two notes, not four'
   expect(notes.join(' · ')).not.toContain('small');
   await expect(page.locator('#g-ink path.close')).toHaveCount(2);
 });
+
+test('guided: 亻 written 竖 first is stopped for its order, and both strokes go back', async ({ page }) => {
+  await load(page, '们');
+  const R = reference('们');
+  await draw(page, R.strokes[1]!.median);
+  await expect(page.locator('#message')).toContainText('stroke 2 of 5');
+  await draw(page, R.strokes[0]!.median);
+  await expect(page.locator('#g-notes text')).toHaveText('Strokes 1 and 2 are in the wrong order: write stroke 1 first');
+  await expect(page.locator('#message')).toContainText('stroke 1 of 5');
+  await expect(page.locator('#g-ink path')).toHaveCount(0);
+  // Written again in the right order, the character finishes with nothing stopped.
+  for (const s of R.strokes) await draw(page, s.median);
+  await expect(page.locator('#g-overlay')).toBeVisible();
+  await expect(page.locator('#g-ink path.wrong')).toHaveCount(0);
+  await expect(page.locator('#g-ink path.ok, #g-ink path.close')).toHaveCount(5);
+});
+
+test('free: the finish log records the notes shown', async ({ page }) => {
+  const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'logs', 'e2e.jsonl');
+  const lines = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : []);
+  const before = lines().length;
+  await load(page, '打');
+  await page.locator('#mode').selectOption('free');
+  const strokes = reference('打').strokes.map((s) => s.median);
+  for (const [i, m] of strokes.entries()) await draw(page, i === 0 ? tilt(m, 20) : m);
+  await page.locator('#done').click();
+  await expect(page.locator('#message')).toHaveText('打 reads well · End a bit higher');
+  await expect.poll(() => lines().slice(before).map((l) => JSON.parse(l)).find((e) => e.type === 'finish'))
+    .toMatchObject({ character: '打', mode: 'free', notes: ['end'] });
+});

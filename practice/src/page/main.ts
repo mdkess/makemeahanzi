@@ -31,7 +31,8 @@ const ui = {
 
 type Mode = 'guided' | 'free';
 
-interface Drawn { points: TimedPoint[]; path: SVGPathElement; grade: StrokeGrade | null; label: Severity | null }
+/** `undone`: an accepted stroke taken back (written before the stroke that comes first); its ink is gone. */
+interface Drawn { points: TimedPoint[]; path: SVGPathElement; grade: StrokeGrade | null; label: Severity | null; undone?: boolean }
 
 const state = {
   ref: null as Reference | null,
@@ -110,7 +111,7 @@ function finishCharacter(): void {
   if (!ref || !guided) return;
   state.finished = true;
   showOverlay(g.overlay, ref, guided.frame);
-  const notes = showEndNotes(state.drawn.map((d) => d.grade), characterNotes(ref, guided.frame));
+  const notes = showEndNotes(state.drawn.map((d) => (d.undone ? null : d.grade)), characterNotes(ref, guided.frame));
   say(notes.length ? notes.map((n) => n.text).join(' · ') : `${ref.character} — nicely done`);
   logEvent('finish', {
     character: ref.character, mode: 'guided', verdict: characterVerdict(), notes: notes.map((n) => n.id),
@@ -147,11 +148,16 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: Stroke
     // Only a real error speaks while writing; style findings wait for the end of the character.
     if (grade.feedback) showNote(g.notes, grade.feedback);
     fadeOut(path);
+    if (res.rewound) {
+      // Written before the stroke that comes first: that stroke goes too, and the learner writes both again.
+      const prev = state.drawn.slice(0, -1).reverse().find((d) => !d.undone && d.grade && d.grade.severity !== 'wrong');
+      if (prev) { prev.undone = true; fadeOut(prev.path); }
+    }
     if (res.showHint) flashHint(g.hint, hintPath(res.state));
   }
   state.guided = res.state;
   if (res.done) finishCharacter();
-  else if (grade.severity !== 'wrong') strokePrompt();
+  else if (grade.severity !== 'wrong' || res.rewound) strokePrompt();
   updateDebug();
 }
 
@@ -192,12 +198,11 @@ function gradeAll(): void {
   // A split stroke's pieces share one finding: pin each issue once.
   const seen = new Set<string>();
   const issues = res.reader.issues.filter((f) => !seen.has(f.text) && seen.add(f.text));
+  // No notes while the character doesn't read: its close strokes look ok, and only the reader speaks.
+  const shown = showEndNotes(res.reader.reads ? res.grades : [], res.reader.reads ? res.notes : []);
   if (res.reader.reads) {
-    const notes = showEndNotes(res.grades, res.notes);
-    say([`${ref.character} reads well`, ...notes.map((n) => n.text)].join(' · '));
+    say([`${ref.character} reads well`, ...shown.map((n) => n.text)].join(' · '));
   } else {
-    // No notes while the character doesn't read: its close strokes look ok, and only the reader speaks.
-    showEndNotes([], []);
     for (const f of issues) if (f.anchor) showNote(g.notes, f);
     say(issues.length ? issues.map((f) => f.text).join(' · ') : `${ref.character} — see the notes`);
   }
@@ -205,7 +210,7 @@ function gradeAll(): void {
     character: ref.character, mode: 'free', strictness: strictness(), verdict: worst, assignment: res.assignment,
     grades: res.grades.map(compactGrade), missing: res.missing, extra: res.extra, ignored: res.ignored,
     reads: res.reader.reads, readerIssues: issues.map((f) => f.id),
-    orderIssues: res.orderIssues.map((f) => f.text), notes: res.notes.map((f) => f.id), frame: compactFrame(res.frame),
+    orderIssues: res.orderIssues.map((f) => f.text), notes: shown.map((f) => f.id), frame: compactFrame(res.frame),
   });
   ui.done.hidden = true;
   ui.replay.hidden = false;
