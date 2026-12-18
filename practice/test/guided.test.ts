@@ -5,6 +5,8 @@ import { closestApproach, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { writeStroke } from '../src/bench/synth';
 import type { Point, TimedPoint } from '../src/grader/types';
+import { readFileSync } from 'node:fs';
+import { acceptStroke } from '../src/grader/guided';
 import { loadRaw } from './helpers';
 
 const R = prepareReference(loadRaw('打'));
@@ -100,4 +102,27 @@ test('review fix 2: a crossing moved along the stroke is wrong', () => {
   const res = gradeGuidedStroke(state, shift(exact(R, 1), 0, -140), {});
   expect(res.grade.severity).toBe('wrong');
   expect(res.grade.checks.some((c) => c.feedback?.id === 'crossPosition' && c.severity === 'wrong')).toBe(true);
+});
+
+/** Real 铁 stroke 5 attempts, graded after the learner's own strokes 1-4. */
+function realTie() {
+  const real = JSON.parse(readFileSync(new URL('./real/tie-stroke5.json', import.meta.url), 'utf8'));
+  const ref = prepareReference(loadRaw('铁'));
+  let state = startGuided(ref);
+  for (const pts of real.before) state = acceptStroke(state, pts);
+  const grade = (n: number) => gradeGuidedStroke(state, real.attempts.find((a: { attempt: number }) => a.attempt === n).points, { strictness: 0.5 }).grade;
+  return grade;
+}
+
+test('a crossing in the right place is not blamed on this stroke when the stroke it crosses was drawn long (铁)', () => {
+  // Stroke 4 runs 80 units too far right, so the crossing sits at 39% of it instead of 54%: in the same place.
+  const g = realTie()(5);
+  expect(g.checks.filter((c) => c.check === 'relation').map((c) => c.severity)).not.toContain('wrong');
+});
+
+test('a vertical that visibly starts above the stroke it crosses sticks out past it, however long it is (铁)', () => {
+  const grade = realTie();
+  // Attempt 3 starts 47 units above stroke 4; attempt 4 only 12, which does read as starting on it.
+  expect(grade(3).checks.some((c) => c.feedback?.id === 'shouldStickOut')).toBe(false);
+  expect(grade(4).checks.some((c) => c.feedback?.id === 'shouldStickOut')).toBe(true);
 });

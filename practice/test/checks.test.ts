@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { prepareReference } from '../src/grader/reference';
 import { gradeStroke } from '../src/grader/checks';
 import { mapStroke } from '../src/grader/frame';
@@ -33,6 +34,15 @@ test('cutting off the hook is wrong: missed the hook', () => {
   const g = gradeStroke(R, 1, timed(cut), I, true, {});
   expect(g.severity).toBe('wrong');
   expect(g.feedback?.id).toBe('missedHook');
+});
+
+test('real 横折s drawn with a mouse get no hook note (尺)', () => {
+  const real = JSON.parse(readFileSync(new URL('./real/chi-stroke1.json', import.meta.url), 'utf8'));
+  const ref = prepareReference(loadRaw('尺'));
+  for (const { attempt, points } of real.attempts) {
+    const g = gradeStroke(ref, 0, points, I, false, { strictness: 0.5 });
+    expect(g.checks.find((c) => c.check === 'hook')?.severity ?? 'ok', `attempt ${attempt}`).toBe('ok');
+  }
 });
 
 test('starting far too low is wrong; a little low is close', () => {
@@ -91,4 +101,21 @@ test('a curved hook stroke with its flick cut off is missed, even though the cur
     const whole = gradeStroke(ref, n - 1, writeStroke(s.median, mulberry32(n)), I, true, {});
     expect(whole.checks.find((c) => c.check === 'hook')?.severity, `${ch} stroke ${n} intact`).toBe('ok');
   }
+});
+
+test('the end of a long stroke may land further off than the end of a short one', () => {
+  // The same 85-unit miss at the end: fine on 打's long first horizontal turned slightly, a note on a short stroke.
+  const turned = (i: number, deg: number) => {
+    const m = R.strokes[i]!.median, a = (deg * Math.PI) / 180, o = m[0]!;
+    return timed(resample(m, 40).map((p) => ({
+      x: o.x + Math.cos(a) * (p.x - o.x) - Math.sin(a) * (p.y - o.y), y: o.y + Math.sin(a) * (p.x - o.x) + Math.cos(a) * (p.y - o.y),
+    })));
+  };
+  const long = R.strokes.reduce((a, b) => (b.length > a.length ? b : a));
+  const deg = (85 / long.length) * (180 / Math.PI);
+  const g = gradeStroke(R, long.index, turned(long.index, deg), I, true, {});
+  expect(g.checks.find((c) => c.check === 'end')!.severity, `stroke ${long.index + 1}, ${long.length.toFixed(0)} long`).toBe('ok');
+  const short = R.strokes.reduce((a, b) => (b.length < a.length ? b : a));
+  const moved = exact(short.index).map((p, k, all) => ({ ...p, y: p.y + (85 * k) / (all.length - 1) }));
+  expect(gradeStroke(R, short.index, moved, I, true, {}).checks.find((c) => c.check === 'end')!.severity).not.toBe('ok');
 });

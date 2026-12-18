@@ -192,7 +192,7 @@ export function crossToTee(ref: Reference, rand: () => number): Mistake | null {
   return { strokes: place(s, rand), target: k, expect: 'shouldStickOut' };
 }
 
-/** Pulls the later stroke of the first touch away from the other, leaving a clear gap. */
+/** Pulls the later stroke of the first touch further from the other, leaving a clear gap. */
 export function touchToGap(ref: Reference, rand: () => number, inkHalfWidth = 20): Mistake | null {
   const crosses = (i: number) => ref.relations.some((r) => r.kind === 'cross' && (r.a === i || r.b === i));
   const rel = ref.relations.find((r) => r.kind !== 'cross' && !crosses(Math.max(r.a, r.b)));
@@ -207,8 +207,8 @@ export function touchToGap(ref: Reference, rand: () => number, inkHalfWidth = 20
     const a = Math.atan2(om[om.length - 1]!.y - om[0]!.y, om[om.length - 1]!.x - om[0]!.x) + Math.PI / 2;
     dx = Math.cos(a); dy = Math.sin(a); d = 1;
   }
-  const want = 2 * inkHalfWidth + 2.5 * inkHalfWidth;
-  const move = Math.max(0, want - c.dist);
+  // A clear gap: 4 ink half-widths wider than the font's own (which may already be wide: fat strokes, trimmed entries).
+  const move = 4 * inkHalfWidth;
   const s = writeInRefSpace(ref, rand, 0.1);
   s[k] = writeStroke(km.map((p) => ({ x: p.x + (dx / d) * move, y: p.y + (dy / d) * move })), rand, { wobble: 4, overshoot: 0 });
   return { strokes: place(s, rand), target: k, expect: 'shouldTouch' };
@@ -268,7 +268,7 @@ export function removeCrossing(ref: Reference, rand: () => number): Mistake | nu
 
 /** Adds a flick to the end of a long stroke that has no hook. */
 export function addHook(ref: Reference, rand: () => number): Mistake | null {
-  const candidates = ref.strokes.filter((st) => !st.endHook && st.length >= 300).map((st) => st.index);
+  const candidates = ref.strokes.filter((st) => !st.endHook && !st.hookOptional && st.length >= 300).map((st) => st.index);
   if (!candidates.length) return null;
   const i = candidates[pickIndex(rand, 0, candidates.length)]!;
   const m = ref.strokes[i]!.median;
@@ -278,4 +278,85 @@ export function addHook(ref: Reference, rand: () => number): Mistake | null {
   const s = writeInRefSpace(ref, rand, 0.1);
   s[i] = writeStroke([...m, flick], rand, { overshoot: 0 });
   return { strokes: place(s, rand), target: i, expect: 'extraHook' };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Natural variation: correct writing that is still not the font. Every limit is the most a stroke or
+// the character is moved; each draw picks uniformly within it.
+
+export interface Variation {
+  /** Each stroke's length scaled by up to ± this fraction, about its middle. */
+  length: number;
+  /** Each stroke turned by up to ± this many degrees, about its middle. */
+  angleDeg: number;
+  /** Each stroke moved by up to this many box units, in any direction. */
+  shift: number;
+  /** The character's width-to-height ratio multiplied or divided by up to this (1 = unchanged). */
+  aspect: number;
+  /** Horizontal slant: x moves by up to ± this times the height above or below the middle. */
+  shear: number;
+  /** Size of the whole character, as a range of scales. */
+  scale: [number, number];
+  /** The whole character moved by up to ± this many units on each axis. */
+  offset: number;
+  /**
+   * Parts of the character drawn in other proportions (a wider 亻, a 方 set lower): a smooth displacement,
+   * up to this many units on each axis, that varies across the character.
+   */
+  drift: number;
+  /** Sideways hand wobble and over- or undershoot at each end, in units. */
+  wobble: number;
+  overshoot: number;
+}
+
+export const NO_VARIATION: Variation = {
+  length: 0, angleDeg: 0, shift: 0, aspect: 1, shear: 0, scale: [1, 1], offset: 0, drift: 0, wobble: 0, overshoot: 0,
+};
+
+/** A reasonable learner: nothing a teacher would mark wrong. */
+export const NATURAL_VARIATION: Variation = {
+  length: 0.15, angleDeg: 6, shift: 25, aspect: 1.15, shear: 0.08, scale: [0.7, 1], offset: 60, drift: 40, wobble: 8, overshoot: 10,
+};
+
+const centroid = (m: Point[]): Point =>
+  m.reduce((acc, p) => ({ x: acc.x + p.x / m.length, y: acc.y + p.y / m.length }), { x: 0, y: 0 });
+
+/** The whole reference written by hand with the variation given, in learner box units. */
+export function writeVaried(ref: Reference, rand: () => number, v: Variation): TimedPoint[][] {
+  const sym = () => rand() * 2 - 1;
+  const strokes = ref.strokes.map((s) => {
+    const c = centroid(s.median);
+    const k = 1 + sym() * v.length, a = (sym() * v.angleDeg * Math.PI) / 180;
+    const r = Math.sqrt(rand()) * v.shift, dir = rand() * 2 * Math.PI;
+    const cos = Math.cos(a), sin = Math.sin(a);
+    const moved = s.median.map((p) => {
+      const x = (p.x - c.x) * k, y = (p.y - c.y) * k;
+      return { x: c.x + cos * x - sin * y + r * Math.cos(dir), y: c.y + sin * x + cos * y + r * Math.sin(dir) };
+    });
+    return v.wobble === 0 && v.overshoot === 0
+      ? resample(moved, 40).map((p, i) => ({ ...p, t: i * 8 }))
+      : writeStroke(moved, rand, { wobble: v.wobble, overshoot: v.overshoot });
+  });
+  const all = ref.strokes.flatMap((s) => s.median);
+  const xs = all.map((p) => p.x), ys = all.map((p) => p.y);
+  const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  const ratio = v.aspect ** sym(), sx = Math.sqrt(ratio), sy = 1 / Math.sqrt(ratio);
+  const shear = sym() * v.shear;
+  const size = v.scale[0] + rand() * (v.scale[1] - v.scale[0]);
+  const ox = sym() * v.offset, oy = sym() * v.offset;
+  // Drift: smooth low-frequency displacement (under one sine period across the character). Horizontal
+  // drift varies across x (one side wider); vertical drift varies across both x and y (one side lower).
+  const wave = (amp: number) => ({ amp: sym() * amp, freq: 0.5 + rand(), phase: rand() * 2 * Math.PI });
+  const wx = wave(v.drift), wyx = wave(v.drift / 2), wyy = wave(v.drift / 2);
+  const spanX = Math.max(1, Math.max(...xs) - Math.min(...xs)), spanY = Math.max(1, Math.max(...ys) - Math.min(...ys));
+  const at = (w: ReturnType<typeof wave>, u: number) => w.amp * Math.sin(Math.PI * w.freq * u + w.phase);
+  const drift = (p: Point): Point => {
+    const u = (p.x - mid.x) / spanX, w = (p.y - mid.y) / spanY;
+    return { x: p.x + at(wx, u), y: p.y + at(wyx, u) + at(wyy, w) };
+  };
+  return strokes.map((st) => st.map((q) => {
+    const p = drift(q);
+    const x = (p.x - mid.x) * sx, y = (p.y - mid.y) * sy;
+    return { x: mid.x + size * (x + shear * y) + ox, y: mid.y + size * y + oy, t: q.t };
+  }));
 }

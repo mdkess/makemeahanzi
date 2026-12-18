@@ -17,11 +17,8 @@ function table(label: string, r: BenchReport) {
 }
 
 test('the grader passes varied correct writing and catches each kind of mistake', () => {
-  const frechet = runBench(chars, refs, 42, { strictness: 0.5, shapeMetric: 'frechet' });
-  const mean = runBench(chars, refs, 42, { strictness: 0.5, shapeMetric: 'meanAligned' });
-  table('shape metric: frechet', frechet);
-  table('shape metric: meanAligned', mean);
-  const r = frechet;
+  const r = runBench(chars, refs, 42, { strictness: 0.5 });
+  table('strictness 0.5', r);
   expect(rate(r.correctGuided)).toBeGreaterThanOrEqual(0.97);
   expect(rate(r.correctFree)).toBeGreaterThanOrEqual(0.97);
   for (const k of ['reverse', 'dropHook', 'shiftStart', 'shorten', 'crossToTee', 'swapOrder', 'omitStroke', 'extraStroke',

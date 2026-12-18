@@ -1,5 +1,7 @@
-// Builds the practice page's data from the repository's graphics.txt and Unicode's Unihan database.
-//   public/data/chars/<codepoint>.json  one graphics.txt entry per character, unchanged
+// Builds the practice page's data from the repository's graphics.txt, Unicode's Unihan database and
+// cnchar-order's stroke names (MIT, https://github.com/theajack/cnchar).
+//   public/data/chars/<codepoint>.json  one graphics.txt entry per character, plus `strokeTypes` where
+//                                       cnchar-order names the same number of strokes (one letter each)
 //   public/data/characters.json         every character with stroke data
 //   public/data/pool.json               common simplified characters (Unihan kTGH level 1), in table order
 // Usage: node scripts/build-data.mjs [--if-missing]
@@ -20,7 +22,12 @@ const LEVEL_ONE_MAX = 3500;
 const poolPath = join(dataDir, 'pool.json');
 const charactersPath = join(dataDir, 'characters.json');
 
-if (process.argv.includes('--if-missing') &&
+// Bump when the per-character files change shape, so --if-missing rebuilds them.
+const DATA_VERSION = 2;
+const versionPath = join(charsDir, 'version.json');
+const builtVersion = existsSync(versionPath) ? JSON.parse(readFileSync(versionPath, 'utf8')) : 0;
+
+if (process.argv.includes('--if-missing') && builtVersion === DATA_VERSION &&
     existsSync(join(charsDir, '20154.json')) && existsSync(poolPath) && existsSync(charactersPath)) {
   process.exit(0);
 }
@@ -28,16 +35,25 @@ if (process.argv.includes('--if-missing') &&
 mkdirSync(charsDir, { recursive: true });
 mkdirSync(cacheDir, { recursive: true });
 
+// cnchar-order ships its dictionary inside its bundle: "字":"cjsl", one letter per stroke.
+const orderBundle = readFileSync(join(root, 'node_modules', 'cnchar-order', 'cnchar.order.min.js'), 'utf8');
+const strokeTypes = new Map([...orderBundle.matchAll(/"(.)":"([a-z]+)"/gu)].map((m) => [m[1], m[2]]));
+if (strokeTypes.size < 6000) throw new Error(`cnchar-order stroke names not found (${strokeTypes.size})`);
+
 const characters = [];
+let typed = 0;
 for (const line of readFileSync(graphicsPath, 'utf8').split('\n')) {
   if (!line.trim()) continue;
   const entry = JSON.parse(line);
   const cp = entry.character.codePointAt(0);
-  writeFileSync(join(charsDir, `${cp}.json`), line);
+  const types = strokeTypes.get(entry.character);
+  if (types?.length === entry.strokes.length) { entry.strokeTypes = types; typed++; }
+  writeFileSync(join(charsDir, `${cp}.json`), JSON.stringify(entry));
   characters.push(entry.character);
 }
 writeFileSync(charactersPath, JSON.stringify(characters));
-console.log(`wrote ${characters.length} character files`);
+writeFileSync(versionPath, JSON.stringify(DATA_VERSION));
+console.log(`wrote ${characters.length} character files, ${typed} with stroke types`);
 
 if (!existsSync(unihanZip)) {
   console.log(`downloading ${UNIHAN_URL}`);

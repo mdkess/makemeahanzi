@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Grader variations</title>
+    <link rel="stylesheet" href="/src/page/style.css" />
+    <link rel="stylesheet" href="/src/page/variations.css" />
+  </head>
+  <body>
+    <header class="vcontrols">
+      <form id="chars-form" autocomplete="off">
+        <input id="chars" lang="zh" value="仿口天我说病" aria-label="Characters" />
+        <button type="submit">Show</button>
+      </form>
+      <div class="presets">
+        <button type="button" data-preset="perfect">Perfect trace</button>
+        <button type="button" data-preset="natural">Natural</button>
+        <button type="button" data-preset="sloppy">Sloppy</button>
+        <button type="button" id="reshuffle">Reshuffle</button>
+      </div>
+      <div class="sliders" id="sliders"></div>
+    </header>
+    <p id="summary" role="status"></p>
+    <main id="grid" class="vgrid"></main>
+    <script type="module" src="/src/page/variations.ts"></script>
+  </body>
+</html>

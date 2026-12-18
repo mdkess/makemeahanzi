@@ -1,0 +1,25 @@
+.vcontrols { max-width: 1100px; margin: 0 auto 8px; display: grid; gap: 10px; }
+#chars-form { display: flex; gap: 6px; }
+#chars { flex: 1; max-width: 22em; font-size: 20px; padding: 2px 8px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.presets button.on { outline: 2px solid var(--hint); }
+.sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 4px 24px; font-size: 13px; }
+.sliders label { display: grid; grid-template-columns: 7.5em 1fr 3.2em; align-items: center; gap: 6px; }
+.sliders output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+#summary { max-width: 1100px; margin: 4px auto 10px; color: var(--muted); font-size: 14px; }
+#summary b { color: var(--fg); }
+.vgrid { max-width: 1100px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.vcard { background: var(--panel); border-radius: 10px; padding: 6px; font-size: 12px; line-height: 1.35; }
+.vcard svg { display: block; width: 100%; aspect-ratio: 1; background: var(--bg); border-radius: 6px; }
+.vcard .grid rect { fill: none; stroke: var(--grid); stroke-width: 6; }
+.vcard .grid line { stroke: var(--grid); stroke-width: 4; stroke-dasharray: 20 16; }
+.vcard .outline path { fill: var(--outline); }
+.vcard .ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 40; stroke: var(--ok); }
+.vcard .ink path.close { stroke: var(--close); }
+.vcard .ink path.wrong { stroke: var(--wrong); }
+.vcard .num { font-size: 56px; font-weight: 700; fill: var(--hint); paint-order: stroke; stroke: var(--bg); stroke-width: 12px; }
+.vcard ul { list-style: none; margin: 6px 2px 0; padding: 0; min-height: 1.35em; }
+.vcard li.close { color: var(--close); }
+.vcard li.wrong { color: var(--wrong); }
+.vcard li.clean { color: var(--muted); }
+.vcard .verdict { font-weight: 600; }

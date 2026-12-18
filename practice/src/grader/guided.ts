@@ -16,6 +16,8 @@ export interface GuidedState {
   misses: number;
   frame: Frame;
   frameTrusted: boolean;
+  /** Accepted strokes left out of the frame fit (kept on the page although the grader called them wrong). */
+  outOfFrame: number[];
 }
 
 export interface GuidedResult { grade: StrokeGrade; state: GuidedState; showHint: boolean; done: boolean }
@@ -44,7 +46,7 @@ function estimateFrame(ref: Reference, pairs: { ref: Point[]; user: Point[] }[],
 
 export function startGuided(ref: Reference): GuidedState {
   return {
-    ref, accepted: ref.strokes.map(() => null), current: 0, misses: 0, frame: IDENTITY, frameTrusted: false,
+    ref, accepted: ref.strokes.map(() => null), current: 0, misses: 0, frame: IDENTITY, frameTrusted: false, outOfFrame: [],
   };
 }
 
@@ -55,7 +57,7 @@ export function gradeWithRelations(
 ): StrokeGrade {
   const own = gradeStroke(ref, k, stroke, frame, frameTrusted, opts);
   const withMine = userByRef.map((s, i) => (i === k ? stroke : s));
-  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness);
+  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, frame.scale);
   return finish(k, [...own.checks, ...rel]);
 }
 
@@ -83,13 +85,25 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
     };
   }
 
-  const accepted = state.accepted.map((s, i) => (i === k ? stroke : s));
-  const pairs = accepted.flatMap((s, i) => (s ? [{ ref: ref.strokes[i]!.median, user: s }] : []));
-  const trusted = pairs.length >= FRAME_TRUST_STROKES;
-  const next: GuidedState = {
-    ...state, accepted, current: k + 1, misses: 0, frame: estimateFrame(ref, pairs, state.frame), frameTrusted: trusted,
-  };
+  const next = acceptStroke(state, stroke);
   return { grade, state: next, showHint: false, done: next.current >= ref.strokes.length };
+}
+
+/**
+ * Takes `stroke` as the learner's current stroke and moves on, refitting the frame. With `useForFrame`
+ * false the stroke stays on the page (later strokes are judged against it) but doesn't move the frame:
+ * for a stroke the grader called wrong, whose position says little about where the learner is writing.
+ */
+export function acceptStroke(state: GuidedState, stroke: TimedPoint[], useForFrame = true): GuidedState {
+  const { ref } = state;
+  const k = state.current;
+  const accepted = state.accepted.map((s, i) => (i === k ? stroke : s));
+  const outOfFrame = useForFrame ? state.outOfFrame : [...state.outOfFrame, k];
+  const pairs = accepted.flatMap((s, i) => (s && !outOfFrame.includes(i) ? [{ ref: ref.strokes[i]!.median, user: s }] : []));
+  return {
+    ...state, accepted, outOfFrame, current: k + 1, misses: 0, frame: estimateFrame(ref, pairs, state.frame),
+    frameTrusted: pairs.length >= FRAME_TRUST_STROKES,
+  };
 }
 
 /** A later stroke must fit this much better than the expected one before a "close" stroke is called out. */

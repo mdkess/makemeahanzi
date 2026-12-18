@@ -824,10 +824,10 @@
     "severity": "ok"
    },
    {
-    "severity": "wrong",
+    "severity": "close",
     "messageId": "extraHook"
    }
   ],
-  "character": "wrong"
+  "character": "close"
  }
 }

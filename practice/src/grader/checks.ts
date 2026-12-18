@@ -1,13 +1,14 @@
 // Grades one learner stroke against one reference stroke, in the learner's frame.
 import { mapStroke } from './frame';
 import {
-  angleOf, dedupe, dist, frechet, meanAligned, normalizeCurve, pointAt, polylineLength, resample, toDeg, wrapAngle,
+  angleOf, dedupe, dist, meanAligned, pointAt, polylineLength, resample, toDeg, wrapAngle,
 } from './geometry';
 import { PRIORITY, text, type MessageArgs, type MessageId } from './messages';
 import { detectEndHook } from './reference';
-import { thresholds } from './strictness';
+import { compareParts } from './shape';
+import { thresholds, type Thresholds } from './strictness';
 import type {
-  CheckName, CheckResult, Feedback, Frame, GradeOptions, Point, Reference, Severity, StrokeGrade, TimedPoint,
+  CheckName, CheckResult, Feedback, Frame, GradeOptions, Point, Reference, RefStroke, Severity, StrokeGrade, TimedPoint,
 } from './types';
 
 const REVERSED_RATIO = 0.7;
@@ -27,6 +28,36 @@ function finalHeading(p: Point[], span: number): number {
   return angleOf(pointAt(p, Math.max(0, 1 - span / Math.max(total, 1))), p[p.length - 1]!);
 }
 const EXTRA_HOOK_MIN_TAIL = 40;
+/** The last part of a hooked stroke (a 提 or 钩 flick) is quick, and writers angle it more freely. */
+const FLICK_ANGLE_FACTOR = 1.5;
+/** A reference part shorter than this (box units) is too short for its direction to be judged. */
+const PART_MIN_FOR_ANGLE = 40;
+
+/**
+ * Judges the stroke's shape part by part: each part's direction, its bend, and (for a stroke with corners)
+ * its share of the stroke. The verdict is the worst part's; the note points at that part.
+ */
+function shapeCheck(r: RefStroke, u: Point[], frame: Frame, T: Thresholds): CheckResult {
+  const parts = compareParts(u, r.median, r.corners);
+  const flickable = (i: number) => i === parts.length - 1 && parts.length > 1 && (r.endHook !== null || r.hookOptional);
+  let worstSeverity: Severity = 'ok', worstScore = 1, worstPart = 0;
+  parts.forEach((p, i) => {
+    const f = flickable(i) ? FLICK_ANGLE_FACTOR : 1;
+    const ratio = Math.max(p.proportion, 1 / Math.max(p.proportion, 1e-6));
+    const scores: [number, Severity][] = [[1 - p.bend / T.bendWrong, grade(p.bend, T.bendClose, T.bendWrong)]];
+    if (p.refLength >= PART_MIN_FOR_ANGLE) scores.push([1 - p.angle / (f * T.angleWrong), grade(p.angle, f * T.angleClose, f * T.angleWrong)]);
+    if (parts.length > 1) scores.push([1 - Math.log(ratio) / Math.log(T.proportionWrong), grade(ratio, T.proportionClose, T.proportionWrong)]);
+    for (const [score, severity] of scores) {
+      if (SEVERITY_RANK[severity] > SEVERITY_RANK[worstSeverity] || (severity === worstSeverity && score < worstScore)) {
+        worstSeverity = severity; worstScore = score; worstPart = i;
+      }
+    }
+  });
+  const p = parts[worstPart]!;
+  const anchor = mapStroke(frame, [pointAt(u, (p.from + p.to) / 2)], 'toUser')[0]!;
+  return result('shape', worstSeverity, Math.max(0, worstScore), feedback('shape', worstSeverity, anchor),
+    { part: worstPart + 1, angle: p.angle, bend: p.bend, proportion: p.proportion });
+}
 
 const SEVERITY_RANK: Record<Severity, number> = { ok: 0, close: 1, wrong: 2 };
 
@@ -86,13 +117,16 @@ export function gradeStroke(
   const first = learner[0] ?? { x: 0, y: 0 };
   const last = learner[learner.length - 1] ?? first;
   const posFactor = frameTrusted ? 1 : T.untrustedPosFactor;
+  // The start is where learners aim; the end of a long stroke lands further off for the same care.
+  const endClose = Math.max(T.posClose, T.posCloseFrac * r.length) * posFactor;
+  const endWrong = Math.max(T.posWrong, T.posWrongFrac * r.length) * posFactor;
   const checks: CheckResult[] = [];
   const rStart = r.median[0]!, rEnd = r.median[r.median.length - 1]!;
 
   if (u.length < 2) {
     const p = u[0] ?? { x: 0, y: 0 };
     checks.push(positionCheck('start', p, rStart, first, T.posClose * posFactor, T.posWrong * posFactor));
-    checks.push(positionCheck('end', p, rEnd, last, T.posClose * posFactor, T.posWrong * posFactor));
+    checks.push(positionCheck('end', p, rEnd, last, endClose, endWrong));
     checks.push(result('length', 'wrong', 0, feedback('tooShort', 'wrong', last), { ratio: 0 }));
     checks.push(result('shape', 'wrong', 0, feedback('tooShort', 'wrong', last)));
     return finish(refIndex, checks);
@@ -105,7 +139,7 @@ export function gradeStroke(
     feedback('direction', 'wrong', first), { forward: fwd, reversed: rev }));
 
   checks.push(positionCheck('start', u[0]!, rStart, first, T.posClose * posFactor, T.posWrong * posFactor));
-  checks.push(positionCheck('end', u[u.length - 1]!, rEnd, last, T.posClose * posFactor, T.posWrong * posFactor));
+  checks.push(positionCheck('end', u[u.length - 1]!, rEnd, last, endClose, endWrong));
 
   if (frameTrusted) {
     const ratio = polylineLength(u) / r.length;
@@ -115,25 +149,22 @@ export function gradeStroke(
       feedback(ratio < 1 ? 'tooShort' : 'tooLong', severity, last), { ratio }));
   }
 
-  const a = normalizeCurve(u), b = normalizeCurve(r.median);
-  const shapeDist = opts.shapeMetric === 'meanAligned' ? meanAligned(a, b) : frechet(a, b);
-  const shapeSeverity = grade(shapeDist, T.shapeClose, T.shapeWrong);
-  checks.push(result('shape', shapeSeverity, Math.max(0, 1 - shapeDist / T.shapeWrong),
-    feedback('shape', shapeSeverity, mapStroke(frame, [pointAt(u, 0.5)], 'toUser')[0]!), { distance: shapeDist }));
+  checks.push(shapeCheck(r, u, frame, T));
 
   const spaced = resample(u, Math.max(3, Math.round(polylineLength(u) / HOOK_SAMPLE_SPACING) + 1));
+  const heading = Math.abs(toDeg(wrapAngle(finalHeading(u, HEADING_SPAN) - finalHeading(r.median, HEADING_SPAN))));
   if (r.endHook) {
     const h = detectEndHook(spaced, T.hookTurnMin, USER_HOOK_MIN_TAIL);
     // Cutting a curved hook's flick leaves a curve that still turns; it no longer ends heading the right way.
-    const heading = Math.abs(toDeg(wrapAngle(finalHeading(u, HEADING_SPAN) - finalHeading(r.median, HEADING_SPAN))));
     const ok = h !== null && h.sign === r.endHook.sign && heading <= HOOK_HEADING_TOL;
     checks.push(result('hook', ok ? 'ok' : 'wrong', ok ? 1 : 0, feedback('missedHook', 'wrong', last),
       { turn: h?.turnDeg ?? 0, heading }));
-  } else {
+  } else if (!r.hookOptional) {
     const h = detectEndHook(spaced, EXTRA_HOOK_TURN, USER_HOOK_MIN_TAIL);
-    const extra = h !== null && h.tailLength >= EXTRA_HOOK_MIN_TAIL;
+    // A fold (尺's 横折) turns at the end too; it is a hook only if it ends heading away from the reference.
+    const extra = h !== null && h.tailLength >= EXTRA_HOOK_MIN_TAIL && heading > HOOK_HEADING_TOL;
     checks.push(result('hook', extra ? 'close' : 'ok', extra ? 0.5 : 1, feedback('extraHook', 'close', last),
-      { turn: h?.turnDeg ?? 0 }));
+      { turn: h?.turnDeg ?? 0, heading }));
   }
   return finish(refIndex, checks);
 }

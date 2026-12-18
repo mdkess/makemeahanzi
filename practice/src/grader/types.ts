@@ -7,7 +7,11 @@ export interface Point { x: number; y: number }
 export interface TimedPoint extends Point { t: number }
 
 /** One line of graphics.txt, unchanged (font coordinates, y up, top at 900). */
-export interface RawCharacter { character: string; strokes: string[]; medians: [number, number][][] }
+export interface RawCharacter {
+  character: string; strokes: string[]; medians: [number, number][][];
+  /** One cnchar-order stroke letter per stroke (尺 is "cjsl": 横折 横 撇 捺), when known. */
+  strokeTypes?: string;
+}
 
 export type Severity = 'ok' | 'close' | 'wrong';
 
@@ -18,7 +22,15 @@ export interface Relation { a: number; b: number; kind: RelationKind; ta: number
 /** A real hook at the end of a stroke: how sharply it turns, which way (+1/-1), and how long the tail after the turn is. */
 export interface EndHook { turnDeg: number; sign: 1 | -1; tailLength: number }
 
-export interface RefStroke { index: number; median: Point[]; length: number; endHook: EndHook | null }
+export interface RefStroke {
+  index: number; median: Point[]; length: number;
+  /** The hook the learner must draw, or null when the stroke has none to check. */
+  endHook: EndHook | null;
+  /** The stroke may or may not end in a hook: no note either way. */
+  hookOptional: boolean;
+  /** Where the stroke turns a corner (arc-length fractions, in order); its parts are graded one by one. */
+  corners: number[];
+}
 
 export interface Reference { character: string; outlines: string[]; strokes: RefStroke[]; relations: Relation[] }
 
@@ -36,4 +48,4 @@ export interface CheckResult {
 
 export interface StrokeGrade { refIndex: number; severity: Severity; checks: CheckResult[]; feedback: Feedback | null }
 
-export interface GradeOptions { strictness?: number; inkHalfWidth?: number; shapeMetric?: 'frechet' | 'meanAligned' }
+export interface GradeOptions { strictness?: number; inkHalfWidth?: number }

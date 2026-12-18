@@ -1,7 +1,7 @@
 // Replays a saved attempt (fixture) through the grader, giving per-stroke and whole-character verdicts.
 import { gradeFree } from '../grader/free';
-import { gradeGuidedStroke, startGuided } from '../grader/guided';
-import type { Reference, Severity, StrokeGrade, TimedPoint } from '../grader/types';
+import { acceptStroke, gradeGuidedStroke, startGuided, type GuidedState } from '../grader/guided';
+import type { GradeOptions, Reference, Severity, StrokeGrade, TimedPoint } from '../grader/types';
 
 export interface Replayed { strokes: StrokeGrade[]; character: Severity }
 
@@ -24,3 +24,21 @@ export function replayAttempt(ref: Reference, mode: 'guided' | 'free', strokes: 
     : grades.some((g) => g.severity === 'close') || res.notes.length > 0 ? 'close' : 'ok';
   return { strokes: grades, character };
 }
+
+/**
+ * Guided mode, but every stroke is graded as written: a stroke the grader calls wrong is kept anyway, as
+ * if the learner had moved on, so the strokes after it are judged against what is really on the page.
+ * Wrong strokes are left out of the frame fit. Returns the grades and the final guided state.
+ */
+export function replayEvery(ref: Reference, strokes: TimedPoint[][], opts: GradeOptions): { grades: StrokeGrade[]; state: GuidedState } {
+  let state = startGuided(ref);
+  const grades = strokes.slice(0, ref.strokes.length).map((s) => {
+    const res = gradeGuidedStroke(state, s, opts);
+    state = res.grade.severity === 'wrong' ? acceptStroke(state, s, false) : res.state;
+    return res.grade;
+  });
+  return { grades, state };
+}
+
+export const gradeEveryStroke = (ref: Reference, strokes: TimedPoint[][], opts: GradeOptions): StrokeGrade[] =>
+  replayEvery(ref, strokes, opts).grades;

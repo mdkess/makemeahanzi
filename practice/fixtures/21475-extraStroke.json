@@ -815,13 +815,13 @@
  "expected": {
   "strokes": [
    {
-    "severity": "close"
+    "severity": "ok"
    },
    {
-    "severity": "close"
+    "severity": "ok"
    },
    {
-    "severity": "close"
+    "severity": "ok"
    },
    {
     "severity": "wrong"

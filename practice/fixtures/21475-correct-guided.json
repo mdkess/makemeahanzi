@@ -616,12 +616,12 @@
     "severity": "ok"
    },
    {
-    "severity": "close"
+    "severity": "ok"
    },
    {
     "severity": "ok"
    }
   ],
-  "character": "close"
+  "character": "ok"
  }
 }

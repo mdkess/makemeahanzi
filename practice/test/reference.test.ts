@@ -35,6 +35,36 @@ test('strokes without hooks, including tiny end tails, have none', () => {
   for (const [ch, n] of plain) expect(ref(ch).strokes[n - 1]!.endHook, `${ch} stroke ${n}`).toBeNull();
 });
 
+test('a fold is not a hook, even where the font rounds a short second leg', () => {
+  // 横折 (尺 巳 只 吕 改), 撇折 (红) and 竖弯 (西) turn once and stop; the font's corner can look like a hook.
+  const folds: [string, number][] = [['尺', 1], ['巳', 1], ['只', 2], ['吕', 2], ['改', 1], ['红', 1], ['西', 5]];
+  for (const [ch, n] of folds) expect(ref(ch).strokes[n - 1]!.endHook, `${ch} stroke ${n}`).toBeNull();
+});
+
+test('a flick too small to measure in the font is graded neither way', () => {
+  // 以's 竖提 and 比's 竖提 end in a flick the font draws too small to find.
+  for (const [ch, n] of [['以', 1], ['比', 2]] as const) {
+    const s = ref(ch).strokes[n - 1]!;
+    expect(s.endHook, `${ch} stroke ${n}`).toBeNull();
+    expect(s.hookOptional, `${ch} stroke ${n}`).toBe(true);
+  }
+});
+
+test('横撇 and 横钩 share one stroke type, so neither is graded on a hook', () => {
+  for (const [ch, n] of [['欠', 2], ['写', 2], ['子', 1]] as const) {
+    const s = ref(ch).strokes[n - 1]!;
+    expect(s.endHook, `${ch} stroke ${n}`).toBeNull();
+    expect(s.hookOptional, `${ch} stroke ${n}`).toBe(true);
+  }
+});
+
+test('without stroke types, hooks come from the shape alone', () => {
+  const { strokeTypes: _, ...raw } = loadRaw('尺');
+  const s = prepareReference(raw).strokes[0]!;
+  expect(s.endHook).not.toBeNull();
+  expect(s.hookOptional).toBe(false);
+});
+
 test('打: the vertical crosses the first horizontal partway down', () => {
   const rel = ref('打').relations.find((r) => [r.a, r.b].sort().join() === '0,1');
   expect(rel?.kind).toBe('cross');
@@ -98,4 +128,17 @@ test('trimming a stroke start never removes a crossing the reference has', () =>
       expect(trimmed?.kind, `${ch} strokes ${rel.a + 1}×${rel.b + 1}`).toBe('cross');
     }
   }
+});
+
+test('strokes count as touching only where the font draws them joined, not where they nearly meet', () => {
+  const pair = (ch: string, a: number, b: number) =>
+    ref(ch).relations.find((r) => [r.a, r.b].sort().join() === [a - 1, b - 1].sort().join());
+  // White space between the strokes in the font: no touch expected.
+  expect(pair('仿', 6, 2), '仿: 方 does not reach 亻').toBeUndefined();
+  expect(pair('大', 3, 1), '大: the 捺 starts below the horizontal').toBeUndefined();
+  expect(pair('是', 8, 5)).toBeUndefined();
+  // Joined in the font: still expected.
+  expect(pair('仿', 6, 4)?.kind).toBe('tee');
+  expect(pair('大', 3, 2)?.kind).toBe('tee');
+  expect(pair('口', 1, 3)?.kind).toBe('touch');
 });

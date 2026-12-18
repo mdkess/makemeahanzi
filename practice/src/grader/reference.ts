@@ -1,8 +1,10 @@
 // Turns a graphics.txt entry into a Reference: y-down box units, fake start hooks and end tails
 // trimmed, real end hooks detected, and the relationships between strokes derived.
 import { angleOf, dist, pointAt, polylineLength, toDeg, wrapAngle } from './geometry';
+import { inkGap, outlinePolygon } from './outline';
 import { classifyPair, REF_TOUCH_DIST } from './relations';
-import type { EndHook, Point, RawCharacter, Reference, Relation } from './types';
+import { cornersOf } from './shape';
+import type { EndHook, Point, RawCharacter, Reference, RefStroke, Relation } from './types';
 
 const FONT_TOP = 900;
 
@@ -18,6 +20,8 @@ const TAIL_DEV_DEG = 30;
 const HOOK_MIN_TAIL = 50;
 const HOOK_MAX_FRACTION = 0.35;
 const HOOK_MAX_TAIL = 320;
+/** Outlines at most this far apart (box units) are drawn joined; anything wider shows white between them. */
+const INK_JOIN_GAP = 3;
 
 const absDegBetween = (a: number, b: number) => Math.abs(toDeg(wrapAngle(a - b)));
 
@@ -82,15 +86,38 @@ export function detectEndHook(m: Point[], minTurnDeg = 60, minTail = HOOK_MIN_TA
   return null;
 }
 
+/** cnchar-order letters for strokes that end in a hook or a flick: 竖钩 横斜钩 横折钩 横折提 弯钩 竖弯钩
+ * 横折折折钩 竖折折钩 斜钩/卧钩, and 竖提. Every other letter is a stroke with no hook, except `e`, which
+ * cnchar uses for both 横撇 (no hook) and 横钩. */
+const HOOKED_TYPES = 'ghoprtuwyz';
+const HOOK_OR_NOT_TYPE = 'e';
+
+/**
+ * Whether a stroke ends in a hook comes from its stroke type when that is known: a fold whose font corner
+ * is rounded (尺's 横折) can look like a hook, and a real flick can be too small in the font to measure.
+ * Without a stroke type, the shape decides.
+ */
+function endHookFor(median: Point[], type: string | undefined): Pick<RefStroke, 'endHook' | 'hookOptional'> {
+  const found = detectEndHook(median);
+  if (type === undefined) return { endHook: found, hookOptional: false };
+  if (type === HOOK_OR_NOT_TYPE) return { endHook: null, hookOptional: true };
+  if (!HOOKED_TYPES.includes(type)) return { endHook: null, hookOptional: false };
+  return { endHook: found, hookOptional: found === null };
+}
+
 export function prepareReference(raw: RawCharacter): Reference {
   const flipped = raw.medians.map((median) => median.map(([x, y]) => ({ x, y: FONT_TOP - y })));
   // Relations use the untrimmed medians: a trimmed brush entry is still ink, and it is often exactly
-  // where one stroke meets another (干's vertical starts on the top horizontal).
+  // where one stroke meets another (干's vertical starts on the top horizontal). A touch or tee also needs
+  // the font's ink to join: centre lines that pass close (仿's 撇 by 亻) can still leave white between them.
+  const polygons = raw.strokes.map(outlinePolygon);
+  const joined = (i: number, j: number) => !polygons[i]?.length || !polygons[j]?.length ||
+    inkGap(polygons[i]!, polygons[j]!) <= INK_JOIN_GAP;
   const relations: Relation[] = [];
   for (let i = 0; i < flipped.length; i++) {
     for (let j = i + 1; j < flipped.length; j++) {
       const r = classifyPair(flipped[i]!, flipped[j]!, REF_TOUCH_DIST);
-      if (!r) continue;
+      if (!r || (r.kind !== 'cross' && !joined(i, j))) continue;
       relations.push(r.first === 'a'
         ? { a: i, b: j, kind: r.kind, ta: r.ta, tb: r.tb }
         : { a: j, b: i, kind: r.kind, ta: r.tb, tb: r.ta });
@@ -104,7 +131,10 @@ export function prepareReference(raw: RawCharacter): Reference {
     const maxCut = relations.filter((r) => r.kind === 'cross' && (r.a === index || r.b === index))
       .reduce((m, r) => Math.min(m, (r.a === index ? r.ta : r.tb) * length - keep), Infinity);
     const trimmed = trimEndTail(trimStartHook(median, Math.max(0, maxCut)));
-    return { index, median: trimmed, length: polylineLength(trimmed), endHook: detectEndHook(trimmed) };
+    return {
+      index, median: trimmed, length: polylineLength(trimmed), ...endHookFor(trimmed, raw.strokeTypes?.[index]),
+      corners: cornersOf(trimmed),
+    };
   });
   return { character: raw.character, outlines: raw.strokes, strokes, relations };
 }
