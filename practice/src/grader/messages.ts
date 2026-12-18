@@ -6,7 +6,7 @@ export type MessageId =
   | 'crossPosition' | 'shouldTouch' | 'missedHook' | 'extraHook' | 'start' | 'end' | 'tooShort' | 'tooLong' | 'shape'
   | 'order' | 'missing' | 'extra' | 'small' | 'large' | 'drift'
   | 'strokeKind' | 'arrangement' | 'lengthOrder' | 'splitStroke' | 'joinedStrokes' | 'teeEnd' | 'shouldNotTouch'
-  | 'confusableShape';
+  | 'confusableShape' | 'swappedStrokes';
 
 export interface MessageArgs {
   n?: number; m?: number; dir?: 'higher' | 'lower' | 'left' | 'right' | 'up' | 'down';
@@ -25,7 +25,7 @@ export interface MessageArgs {
 /** Earlier wins when two problems are equally severe. Every reader message comes before every instructor one. */
 export const PRIORITY: MessageId[] = [
   // The reader's.
-  'direction', 'wrongStroke', 'joinedStrokes', 'splitStroke', 'strokeKind',
+  'direction', 'wrongStroke', 'swappedStrokes', 'joinedStrokes', 'splitStroke', 'strokeKind',
   'shouldCross', 'shouldNotCross', 'shouldStickOut', 'shouldNotStickOut', 'teeEnd', 'shouldNotTouch', 'missedHook',
   'arrangement', 'lengthOrder', 'confusableShape', 'order', 'missing', 'extra',
   // The instructor's.
@@ -56,6 +56,7 @@ export function text(id: MessageId, args: MessageArgs = {}, severity: Severity =
     case 'tooLong': return 'Too long';
     case 'shape': return 'Check the shape of this stroke';
     case 'order': return `Strokes ${n} and ${m} are in the wrong order`;
+    case 'swappedStrokes': return `Strokes ${n} and ${m} are in the wrong order: write stroke ${n} first`;
     case 'missing': return `Stroke ${n} is missing`;
     case 'extra': return 'Extra stroke';
     case 'small': return "You're writing small";

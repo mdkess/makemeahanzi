@@ -46,7 +46,7 @@ export interface Frame { a: number; b: number; c: number; d: number; tx: number;
 
 export type CheckName =
   | 'direction' | 'wrongStroke' | 'relation' | 'hook' | 'start' | 'end' | 'length' | 'shape'
-  | 'kind' | 'arrangement' | 'lengthOrder' | 'split' | 'joined' | 'confusable';
+  | 'kind' | 'arrangement' | 'lengthOrder' | 'split' | 'joined' | 'confusable' | 'order';
 
 /**
  * Who judges a check. The reader asks whether the character still reads and was written by the rules of

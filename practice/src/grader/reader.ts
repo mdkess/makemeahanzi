@@ -43,6 +43,20 @@ export const READER = {
    * written for 人 puts it 230 or more away.
    */
   teeEndAway: 150,
+  /**
+   * Stroke order before the frame is trusted: the learner's previous stroke and this one, each pairing fitted
+   * on its own (uniform scale and translation, so where and how large the learner writes doesn't matter), are
+   * taken as swapped when the swapped pairing's mean residual is under `swapFitRatio` times the right one's...
+   * Over 300 pool characters (natural, small and off-centre, and bench writing; 5193 pairs), writing in the
+   * right order never gave the swapped pairing under 4.3 times the right one's residual; adjacent swaps at
+   * strokes 1–3, written naturally or small and off-centre, stayed under 0.2 times it.
+   */
+  swapFitRatio: 0.5,
+  /**
+   * ...and the swapped pairing fits as a correct pair does: under this mean residual (reference units). Correct
+   * pairs in natural writing stay under 49 (40 in 99%); so do the swapped pairings of the swaps above.
+   */
+  swapGoodFit: 80,
 } as const;
 
 /** Names of the cnchar-order stroke letters. The ambiguous letters (x w y v e) have none. */

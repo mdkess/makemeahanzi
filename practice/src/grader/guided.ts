@@ -5,6 +5,7 @@ import { aspectVerdict, partnersOf } from './confusables';
 import { isTap, joinedCheck, joinPoint, splitCheck, withFinding } from './continuity';
 import { fitFrame, frameScale, IDENTITY, mapStroke, uniformFrame } from './frame';
 import { dedupe, meanAligned } from './geometry';
+import { READER } from './reader';
 import { checkRelations } from './relationCheck';
 import { thresholds } from './strictness';
 import type { CheckResult, Frame, GradeOptions, Point, Reference, StrokeGrade, TimedPoint } from './types';
@@ -25,9 +26,12 @@ export interface GuidedState {
 
 /**
  * `ignored`: the stroke was a tap, not a stroke. Nothing was graded, the state is unchanged, and the grade
- * is ok with no checks.
+ * is ok with no checks. `rewound`: the stroke was stopped for being written before the previous one, and the
+ * previous stroke was taken back too: the learner writes it again (`state.current` is its index).
  */
-export interface GuidedResult { grade: StrokeGrade; state: GuidedState; showHint: boolean; done: boolean; ignored: boolean }
+export interface GuidedResult {
+  grade: StrokeGrade; state: GuidedState; showHint: boolean; done: boolean; ignored: boolean; rewound: boolean;
+}
 
 const FRAME_TRUST_STROKES = 2;
 /** A single stroke this long (reference units) is enough for a provisional frame. */
@@ -87,7 +91,7 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
   const k = state.current;
   const done = k >= ref.strokes.length;
   if (done || isTap(stroke)) {
-    return { grade: finish(k, []), state, showHint: false, done, ignored: !done };
+    return { grade: finish(k, []), state, showHint: false, done, ignored: !done, rewound: false };
   }
   let grade = gradeWithRelations(ref, k, stroke, state.accepted, state.frame, state.frameTrusted, opts);
   grade = continuity(ref, k, stroke, state.frame, grade);
@@ -104,7 +108,14 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
   // of one kind is caught on the stroke after, against the learner's own strokes (arrangement, length order);
   // one of another kind fails the kind check here.
   const passes = !readerFails(grade);
-  const later = continuous && (state.frameTrusted || !passes) ? laterStroke(ref, k, stroke, state, opts, passes) : null;
+  const swapped = continuous && swappedWithPrevious(state, stroke);
+  if (swapped) {
+    grade = finish(k, [...grade.checks, {
+      check: 'order', role: 'reader', severity: 'wrong', score: 0,
+      feedback: feedback('swappedStrokes', 'wrong', stroke[0] ?? null, { n: k, m: k + 1 }), detail: { stroke: k },
+    }]);
+  }
+  const later = !swapped && continuous && (state.frameTrusted || !passes) ? laterStroke(ref, k, stroke, state, opts, passes) : null;
   if (later !== null) {
     grade = finish(k, [...grade.checks, {
       check: 'wrongStroke', role: 'reader', severity: 'wrong', score: 0,
@@ -112,16 +123,58 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
     }]);
   }
 
+  // Written in the wrong order: both strokes go, and the hint shows the one that comes first.
+  if (swapped) return { grade, state: takeBack(state), showHint: true, done: false, ignored: false, rewound: true };
   if (grade.severity === 'wrong') {
     const misses = state.misses + 1;
     return {
       grade, state: { ...state, misses },
-      showHint: misses >= thresholds(opts.strictness).autoHintAfter, done: false, ignored: false,
+      showHint: misses >= thresholds(opts.strictness).autoHintAfter, done: false, ignored: false, rewound: false,
     };
   }
 
   const next = acceptStroke(state, stroke);
-  return { grade, state: next, showHint: false, done: next.current >= ref.strokes.length, ignored: false };
+  return { grade, state: next, showHint: false, done: next.current >= ref.strokes.length, ignored: false, rewound: false };
+}
+
+/** Mean distance (reference units) of the learner's strokes from the reference strokes `refs`, under a fit of that pairing alone. */
+function pairingResidual(ref: Reference, users: Point[][], refs: number[]): number {
+  const pairs = users.map((user, i) => ({ ref: ref.strokes[refs[i]!]!.median, user }));
+  const f = fitFrame(pairs);
+  return pairs.reduce((s, p) => s + meanAligned(mapStroke(f, p.user, 'toRef'), p.ref), 0) / pairs.length;
+}
+
+/**
+ * Did the learner write stroke k before stroke k - 1 (the stroke accepted as k - 1 is really k, and this one
+ * k - 1)? Asked when stroke k - 1 was accepted before the frame was trusted, so nobody asked whether it was a
+ * later stroke (strokes 2 and 3; once the frame is trusted, laterStroke asks). The two strokes are fitted to
+ * each pairing on their own, so where and how large the learner writes doesn't matter: only their shapes and
+ * how they sit against each other. The swapped pairing must fit far better (READER.swapFitRatio) and fit well
+ * (READER.swapGoodFit).
+ */
+function swappedWithPrevious(state: GuidedState, stroke: TimedPoint[]): boolean {
+  const { ref } = state;
+  const k = state.current;
+  const prev = k >= 1 ? state.accepted[k - 1] : null;
+  if (!prev) return false;
+  const inFrameBefore = state.accepted.slice(0, k - 1).filter((s, i) => s && !state.outOfFrame.includes(i)).length;
+  if (inFrameBefore >= FRAME_TRUST_STROKES) return false;
+  const right = pairingResidual(ref, [prev, stroke], [k - 1, k]);
+  const swapped = pairingResidual(ref, [prev, stroke], [k, k - 1]);
+  return swapped < READER.swapFitRatio * right && swapped < READER.swapGoodFit;
+}
+
+/** Takes back the stroke accepted last: the learner writes it again. The frame is refitted as it was before it. */
+function takeBack(state: GuidedState): GuidedState {
+  const { ref } = state;
+  const k = state.current - 1;
+  const accepted = state.accepted.map((s, i) => (i >= k ? null : s));
+  const outOfFrame = state.outOfFrame.filter((i) => i < k);
+  const pairs = accepted.flatMap((s, i) => (s && !outOfFrame.includes(i) ? [{ ref: ref.strokes[i]!.median, user: s }] : []));
+  return {
+    ...state, accepted, outOfFrame, current: k, misses: 0, frame: estimateFrame(ref, pairs, IDENTITY),
+    frameTrusted: pairs.length >= FRAME_TRUST_STROKES,
+  };
 }
 
 /**

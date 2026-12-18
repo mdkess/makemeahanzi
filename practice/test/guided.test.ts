@@ -4,7 +4,7 @@ import { mapStroke, uniformFrame } from '../src/grader/frame';
 import { closestApproach, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { gradeEveryStroke } from '../src/bench/replay';
-import { NATURAL_VARIATION, writeStroke, writeVaried } from '../src/bench/synth';
+import { NATURAL_VARIATION, writeCharacter, writeStroke, writeVaried } from '../src/bench/synth';
 import type { Point, TimedPoint } from '../src/grader/types';
 import { readFileSync } from 'node:fs';
 import { acceptStroke } from '../src/grader/guided';
@@ -168,3 +168,66 @@ test('a vertical that visibly starts above the stroke it crosses sticks out past
   expect(grade(3).checks.some((c) => c.feedback?.id === 'shouldStickOut')).toBe(false);
   expect(grade(4).checks.some((c) => c.feedback?.id === 'shouldStickOut')).toBe(true);
 });
+
+const YI = ['亿', '什', '仆', '化', '仇', '仅', '仗', '仙', '们', '仪', '仔'];
+
+test('final F1 order: 亻 written 竖 first is stopped at stroke 2 for its order, and goes back to stroke 1', () => {
+  for (const ch of YI) {
+    const K = prepareReference(loadRaw(ch));
+    const w = writeVaried(K, mulberry32(1), NATURAL_VARIATION);
+    const first = gradeGuidedStroke(startGuided(K), w[1]!, { strictness: 0.5 });
+    expect(first.grade.severity, `${ch} stroke 1`).not.toBe('wrong');
+    const res = gradeGuidedStroke(first.state, w[0]!, { strictness: 0.5 });
+    expect(res.grade.severity, ch).toBe('wrong');
+    expect(res.grade.feedback?.text, ch).toBe('Strokes 1 and 2 are in the wrong order: write stroke 1 first');
+    // Both strokes are taken back: the learner writes stroke 1 again, and the hint shows it.
+    expect(res.rewound, ch).toBe(true);
+    expect(res.state.current, ch).toBe(0);
+    expect(res.state.accepted.every((s) => s === null), ch).toBe(true);
+    expect(res.showHint, ch).toBe(true);
+    expect(hintPath(res.state), ch).toEqual(mapStroke(res.state.frame, K.strokes[0]!.median, 'toUser'));
+  }
+});
+
+test('final F1 order: adjacent swaps at strokes 1–3 are stopped in guided mode', () => {
+  // Every pool character of three or more strokes, written with strokes 1 and 2, or 2 and 3, swapped.
+  const pool: string[] = JSON.parse(readFileSync('public/data/pool.json', 'utf8'));
+  const rand = mulberry32(7);
+  const never: string[] = [];
+  let swaps = 0;
+  for (const ch of pool.slice(0, 300)) {
+    const K = prepareReference(loadRaw(ch));
+    if (K.strokes.length < 3) continue;
+    const w = writeCharacter(K, rand);
+    for (const k of [0, 1]) {
+      const s = [...w];
+      [s[k], s[k + 1]] = [s[k + 1]!, s[k]!];
+      swaps++;
+      let state = startGuided(K);
+      let stopped = false;
+      for (const st of s) {
+        const res = gradeGuidedStroke(state, st, { strictness: 0.5 });
+        if (res.grade.severity === 'wrong') { stopped = true; break; }
+        state = res.state;
+      }
+      if (!stopped) never.push(`${ch} ${k + 1}↔${k + 2}`);
+    }
+  }
+  expect(swaps).toBe(558);
+  // Before the order check, 14 were never stopped; at BASE (naming a later stroke anywhere), 3.
+  expect(never.length, never.join(', ')).toBeLessThanOrEqual(3);
+}, 120_000);
+
+test('final F1 order: natural writing in the right order is never stopped for its order', () => {
+  const pool: string[] = JSON.parse(readFileSync('public/data/pool.json', 'utf8'));
+  const PLACED = { ...NATURAL_VARIATION, scale: [0.3, 1] as [number, number], offset: 250 };
+  const stops: string[] = [];
+  for (const ch of pool.slice(0, 300)) {
+    const K = prepareReference(loadRaw(ch));
+    for (const [v, seed] of [[NATURAL_VARIATION, 1], [NATURAL_VARIATION, 2], [PLACED, 3]] as const) {
+      const grades = gradeEveryStroke(K, writeVaried(K, mulberry32(seed), v), { strictness: 0.5 });
+      grades.forEach((g, i) => { if (g.checks.some((c) => c.check === 'order')) stops.push(`${ch} s${i + 1} seed ${seed}`); });
+    }
+  }
+  expect(stops).toEqual([]);
+}, 120_000);
