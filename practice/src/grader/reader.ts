@@ -27,6 +27,17 @@ export const READER = {
   splitPrefixFit: 35,
   joinedGain: 0.6,
   joinedLength: 1.3,
+  /**
+   * A confusable touch rule (巳's stroke 3 closing up to stroke 1, or 己's and 已's not): strokes this close
+   * (reference units) touch. Between 巳's reference gap (41) and 已's (179), about their geometric mean.
+   */
+  touchRuleGap: 90,
+  /**
+   * A learner tee the other way round from the reference's counts when the end that should lie on the other
+   * stroke is at least this far from it (reference units). Natural writing keeps it within about 80; 入
+   * written for 人 puts it 230 or more away.
+   */
+  teeEndAway: 150,
 } as const;
 
 /** Names of the cnchar-order stroke letters. The ambiguous letters (x w y v e) have none. */

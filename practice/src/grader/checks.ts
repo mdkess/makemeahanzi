@@ -172,11 +172,16 @@ export function gradeStroke(
     checks.push(result('hook', 'reader', hookMissed ? 'wrong' : 'ok', hookMissed ? 0 : 1, feedback('missedHook', 'wrong', last),
       { turn: h?.turnDeg ?? 0, heading }));
   } else if (!r.hookOptional) {
-    const h = detectEndHook(spaced, EXTRA_HOOK_TURN, USER_HOOK_MIN_TAIL);
+    // Where an added hook changes the reading (于's hook on 干's vertical), it is the reader's, and it counts
+    // as a hook at the turn that counts for a hook the learner must draw.
+    const readerHook = ref.rules?.extraHookIsWrong?.includes(refIndex) ?? false;
+    const h = detectEndHook(spaced, readerHook ? READER.hookTurnMin : EXTRA_HOOK_TURN, USER_HOOK_MIN_TAIL);
     // A fold (尺's 横折) turns at the end too; it is a hook only if it ends heading away from the reference.
     const extra = h !== null && h.tailLength >= EXTRA_HOOK_MIN_TAIL && heading > HOOK_HEADING_TOL;
-    checks.push(result('hook', 'instructor', extra ? 'close' : 'ok', extra ? 0.5 : 1, feedback('extraHook', 'close', last),
-      { turn: h?.turnDeg ?? 0, heading }));
+    const detail = { turn: h?.turnDeg ?? 0, heading };
+    checks.push(readerHook
+      ? result('hook', 'reader', extra ? 'wrong' : 'ok', extra ? 0 : 1, feedback('extraHook', 'wrong', last), detail)
+      : result('hook', 'instructor', extra ? 'close' : 'ok', extra ? 0.5 : 1, feedback('extraHook', 'close', last), detail));
   }
   // A missed hook on a stroke the data says is hooked is the hook check's to report; the rest of the
   // stroke must still be the right kind. Without stroke types the hook was only measured, and may be a fold.

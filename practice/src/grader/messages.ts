@@ -18,6 +18,8 @@ export interface MessageArgs {
   side?: 'above' | 'below' | 'left of' | 'right of';
   /** lengthOrder: how this stroke's length should compare with stroke n's. */
   rel?: 'longer' | 'shorter';
+  /** confusableShape: the character the writing looks like, and which way to change its shape. */
+  like?: string; make?: 'taller' | 'wider';
 }
 
 /** Earlier wins when two problems are equally severe. Every reader message comes before every instructor one. */
@@ -33,7 +35,7 @@ export const PRIORITY: MessageId[] = [
 ];
 
 export function text(id: MessageId, args: MessageArgs = {}, severity: Severity = 'wrong'): string {
-  const { n, m, dir, toward, on, name, side, rel } = args;
+  const { n, m, dir, toward, on, name, side, rel, like, make } = args;
   const bit = severity === 'close' ? 'a bit ' : '';
   switch (id) {
     case 'direction': return 'Wrong direction — start from the other end';
@@ -64,8 +66,8 @@ export function text(id: MessageId, args: MessageArgs = {}, severity: Severity =
     case 'lengthOrder': return `This stroke should be ${rel} than stroke ${n}`;
     case 'splitStroke': return 'Write this as one stroke';
     case 'joinedStrokes': return `These are two strokes — lift the pen after stroke ${n}`;
-    // Copy for these comes with the tasks that check them.
-    case 'teeEnd':
-    case 'shouldNotTouch': case 'confusableShape': return id;
+    case 'teeEnd': return on === 'other' ? `Stroke ${n} should end on this stroke` : `This stroke should end on stroke ${n}`;
+    case 'shouldNotTouch': return `This stroke shouldn't touch stroke ${n}`;
+    case 'confusableShape': return `This looks like ${like}: make it ${make}`;
   }
 }

@@ -1,6 +1,7 @@
 // Guided mode: the learner writes one expected stroke at a time. Pure functions over an immutable state.
 import { checkArrangement } from './arrangement';
-import { feedback, finish, gradeStroke } from './checks';
+import { feedback, finish, gradeStroke, result } from './checks';
+import { aspectVerdict, partnersOf } from './confusables';
 import { isTap, joinedCheck, joinPoint, splitCheck, withFinding } from './continuity';
 import { fitFrame, frameScale, IDENTITY, mapStroke, uniformFrame } from './frame';
 import { dedupe, meanAligned } from './geometry';
@@ -69,6 +70,18 @@ export function gradeWithRelations(
   return finish(k, [...own.checks, ...rel, ...checkArrangement(ref, k, withMine, scale)]);
 }
 
+/**
+ * The confusable shape rule (日 tall, 曰 squat), once every stroke is written: `strokes` are all of them,
+ * in learner coordinates. Null for a character without one.
+ */
+export function aspectCheck(ref: Reference, strokes: Point[][]): CheckResult | null {
+  const rule = ref.rules?.aspect;
+  const v = rule && aspectVerdict(rule, strokes);
+  if (!v) return null;
+  return result('confusable', 'reader', v.make ? 'wrong' : 'ok', v.make ? 0 : 1,
+    v.make && feedback('confusableShape', 'wrong', v.center, { like: partnersOf(ref.character), make: v.make }), { aspect: v.ratio });
+}
+
 export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts: GradeOptions): GuidedResult {
   const { ref } = state;
   const k = state.current;
@@ -78,6 +91,11 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
   }
   let grade = gradeWithRelations(ref, k, stroke, state.accepted, state.frame, state.frameTrusted, opts);
   grade = continuity(ref, k, stroke, state.frame, grade);
+  // The whole character's shape is judged with its last stroke: a character that gets past it reads.
+  if (k === ref.strokes.length - 1) {
+    const shape = aspectCheck(ref, [...state.accepted.flatMap((s) => (s ? [s] : [])), stroke]);
+    if (shape) grade = finish(k, [...grade.checks, shape]);
+  }
 
   // A stroke written in pieces or run into the next is already explained; it is not a later stroke.
   const continuous = !grade.checks.some((c) => (c.check === 'joined' || c.check === 'split') && c.severity === 'wrong');

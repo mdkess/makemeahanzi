@@ -1,9 +1,9 @@
 // Free mode: the learner writes the whole character, then everything is graded at once.
 import { feedback, finish } from './checks';
-import { bboxFrame, fitAffine, IDENTITY, mapStroke } from './frame';
+import { bboxFrame, fitAffine, fitFrame, IDENTITY, mapStroke } from './frame';
 import { isTap, joinedFinding, joinPoint, splitFinding, withFinding } from './continuity';
 import { meanAligned } from './geometry';
-import { gradeWithRelations } from './guided';
+import { aspectCheck, gradeWithRelations } from './guided';
 import { hungarian } from './hungarian';
 import { characterNotes } from './notes';
 import { READER } from './reader';
@@ -46,6 +46,8 @@ function fitCost(frame: Frame, user: Point[], target: Point[]): number {
   const inRef = mapStroke(frame, user, 'toRef');
   return Math.min(meanAligned(inRef, target), meanAligned([...inRef].reverse(), target));
 }
+
+const matched = (assignment: (number | null)[]) => assignment.filter((r) => r !== null).length;
 
 function assign(ref: Reference, strokes: TimedPoint[][], frame: Frame): (number | null)[] {
   const n = Math.max(ref.strokes.length, strokes.length);
@@ -144,9 +146,15 @@ export function gradeFree(ref: Reference, written: TimedPoint[][], opts: GradeOp
   };
   const pairs = () => assignment.flatMap((r, u) => (r === null ? [] : [{ ref: ref.strokes[r]!.median, user: oriented(u, r) }]));
   if (pairs().length) {
+    const first = { frame, assignment };
     frame = fitAffine(pairs());
     assignment = assign(ref, strokes, frame);
-    if (pairs().length) frame = fitAffine(pairs());
+    if (matched(assignment) < matched(first.assignment)) {
+      // The affine refit lost strokes the first match had: with few strokes, one far out of place (人's 撇
+      // matched to 入's) leaves a single stroke to fit six parameters. Keep the first match, fitted uniformly.
+      ({ frame, assignment } = first);
+      frame = fitFrame(pairs());
+    } else if (pairs().length) frame = fitAffine(pairs());
   }
 
   // Relationship checks see each stroke the right way round; a reversed stroke is reported by its direction check.
@@ -202,9 +210,11 @@ export function gradeFree(ref: Reference, written: TimedPoint[][], opts: GradeOp
     }
   }
 
+  const shape = aspectCheck(ref, strokes.filter((_, u) => !extra.includes(u)));
   const issues: Feedback[] = [
     ...new Set(grades.flatMap((g, u) => (extra.includes(u) ? [] : g.checks.flatMap((c) =>
       c.role === 'reader' && c.severity === 'wrong' && c.feedback ? [c.feedback] : [])))),
+    ...(shape?.feedback ? [shape.feedback] : []),
     ...orderIssues,
     ...missing.map((r) => feedback('missing', 'wrong', mapStroke(frame, [ref.strokes[r]!.median[0]!], 'toUser')[0]!, { n: r + 1 })),
     ...extra.map((u) => feedback('extra', 'wrong', strokes[u]![0] ?? null)),

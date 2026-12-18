@@ -2,9 +2,10 @@
 import { feedback, result } from './checks';
 import { closestApproach, pointAt, polylineLength } from './geometry';
 import type { MessageArgs, MessageId } from './messages';
+import { READER } from './reader';
 import { classifyPair } from './relations';
 import { thresholds } from './strictness';
-import type { CheckResult, CheckRole, Point, Reference, RelationKind, Severity } from './types';
+import type { CheckResult, CheckRole, Point, Reference, Relation, RelationKind, Severity } from './types';
 
 type UserKind = RelationKind | null;
 
@@ -22,15 +23,15 @@ export const JOIN_GAP = 28;
  */
 export const JOIN_SLACK = 20;
 
-
-type Verdict = { severity: Severity; id: MessageId; args?: MessageArgs } | null;
+type Verdict = { severity: Severity; id: MessageId; args?: MessageArgs; role?: CheckRole } | null;
 
 /**
- * Crossing where the reference doesn't, not crossing where it does, and sticking out or not are the
- * reader's: they change how the character reads. Where a crossing falls, and a gap at a join, are style.
+ * Crossing where the reference doesn't, not crossing where it does, sticking out or not, and which stroke
+ * of a tee ends on the other are the reader's: they change how the character reads. Where a crossing falls,
+ * and a gap at a join, are style (unless a confusable touch rule makes the gap the reader's).
  */
 const INSTRUCTOR_VERDICTS: MessageId[] = ['crossPosition', 'shouldTouch'];
-const roleOf = (v: Verdict): CheckRole => (v && INSTRUCTOR_VERDICTS.includes(v.id) ? 'instructor' : 'reader');
+const roleOf = (v: Verdict): CheckRole => v?.role ?? (v && INSTRUCTOR_VERDICTS.includes(v.id) ? 'instructor' : 'reader');
 
 /**
  * Both cross, but is it in the right place? Compares where the crossing falls along each stroke with the
@@ -78,6 +79,40 @@ function judge(refKind: UserKind, userKind: UserKind): Verdict {
 }
 
 /**
+ * Where the reference has a tee (stroke `a`'s end lies on `b`), a learner tee the other way round reads as
+ * another character (人 and 入): which stroke ends on which is the reader's. It must be the same meeting the
+ * other way round: `b` ends there from the side of the reference's meeting (its start if that lies in b's
+ * first half), and the end of `a` that should lie on `b` is well away from it, at least READER.teeEndAway.
+ * Strokes that meet in more than one place (互's middle; 刃's 撇 drawn apart, whose hook then reaches it),
+ * and corners where a hand's overhang flips which end lies nearest (已's 横 on its 竖), are no reversal.
+ * `ender` is the stroke whose end lies on the other in the learner's writing; `tb` is where along `b` the
+ * learner's strokes meet.
+ */
+function teeDirection(
+  rel: Relation, ender: number, tb: number, k: number, userByRef: (Point[] | null)[], scale: number,
+): Verdict {
+  if (ender === rel.a || (tb < 0.5) !== (rel.tb < 0.5)) return null;
+  const a = userByRef[rel.a]!, b = userByRef[rel.b]!;
+  const end = rel.ta < 0.5 ? a[0]! : a[a.length - 1]!;
+  if (closestApproach([end], b).dist / scale < READER.teeEndAway) return null;
+  return { severity: 'wrong', id: 'teeEnd', args: { on: rel.a === k ? 'this' : 'other' } };
+}
+
+/**
+ * A confusable touch rule on strokes k and j, given the learner's gap between them (reference units). A
+ * rule that they touch fails on a gap, and is the reader's then (the plain relation check calls a gap at a
+ * join only a note); a rule that they don't fails on a touch, unless the reader already fails the pair.
+ */
+function touchRule(must: boolean, gap: number, verdict: Verdict): Verdict {
+  const touches = gap <= READER.touchRuleGap;
+  if (must && !touches) return { severity: 'wrong', id: 'shouldTouch', role: 'reader' };
+  if (!must && touches && !(verdict?.severity === 'wrong' && roleOf(verdict) === 'reader')) {
+    return { severity: 'wrong', id: 'shouldNotTouch' };
+  }
+  return verdict;
+}
+
+/**
  * Relationship checks between reference stroke `k` and every other stroke the learner has drawn.
  * `userByRef[i]` is the learner's stroke for reference stroke i (learner coordinates), or null.
  */
@@ -98,14 +133,20 @@ export function checkRelations(
     // Where the reference crosses, any protrusion past the other stroke's ink counts, however long the stroke.
     const userRel = classifyPair(mine, other, joinDist, inkTouch, refRel?.kind === 'cross' ? 0 : undefined);
     let verdict = judge(refRel?.kind ?? null, userRel?.kind ?? null);
-    const anchor = pointAt(mine, userRel ? userRel.ta : 0.5);
+    if (!verdict && refRel?.kind === 'tee' && userRel?.kind === 'tee') {
+      verdict = teeDirection(refRel, userRel.first === 'a' ? k : j, refRel.b === k ? userRel.ta : userRel.tb, k, userByRef, scale);
+    }
+    const rule = ref.rules?.touch?.find((t) => (t.a === k && t.b === j) || (t.a === j && t.b === k));
+    const near = rule ? closestApproach(mine, other) : null;
+    if (rule && near) verdict = touchRule(rule.must, near.dist / scale, verdict);
+    const anchor = pointAt(mine, userRel?.ta ?? near?.ta ?? 0.5);
     const detail: Record<string, number> = { stroke: j + 1 };
     if (!verdict && refRel?.kind === 'cross' && userRel?.kind === 'cross') {
       const user = { tk: userRel.ta, tj: userRel.tb, lenK: polylineLength(mine) / scale, lenJ: polylineLength(other) / scale };
       verdict = crossingMoved(ref, k, j, user, T.crossClose, T.crossWrong, detail);
     }
     if (!verdict) {
-      if (refRel || userRel) out.push(result('relation', 'reader', 'ok', 1, null, detail));
+      if (refRel || userRel || rule) out.push(result('relation', 'reader', 'ok', 1, null, detail));
       return;
     }
     out.push(result('relation', roleOf(verdict), verdict.severity, verdict.severity === 'wrong' ? 0 : 0.5,

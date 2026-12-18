@@ -1,5 +1,6 @@
 // Turns a graphics.txt entry into a Reference: y-down box units, fake start hooks and end tails
 // trimmed, real end hooks detected, and the relationships between strokes derived.
+import { CONFUSABLE_RULES } from './confusables';
 import { angleOf, dist, pointAt, polylineLength, toDeg, wrapAngle } from './geometry';
 import { inkGap, outlinePolygon } from './outline';
 import { classifyPair, REF_TOUCH_DIST } from './relations';
@@ -137,5 +138,6 @@ export function prepareReference(raw: RawCharacter): Reference {
       corners: cornersOf(trimmed), ...(type !== undefined ? { type } : {}),
     };
   });
-  return { character: raw.character, outlines: raw.strokes, strokes, relations };
+  const rules = CONFUSABLE_RULES[raw.character];
+  return { character: raw.character, outlines: raw.strokes, strokes, relations, ...(rules ? { rules } : {}) };
 }

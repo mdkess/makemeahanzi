@@ -1,4 +1,5 @@
 // Shared grader types. All points are in box units: a 1024 x 1024 square, origin top-left, y down.
+import type { ReaderRules } from './confusables';
 import type { MessageId } from './messages';
 
 export type { MessageId };
@@ -34,7 +35,11 @@ export interface RefStroke {
   type?: string;
 }
 
-export interface Reference { character: string; outlines: string[]; strokes: RefStroke[]; relations: Relation[] }
+export interface Reference {
+  character: string; outlines: string[]; strokes: RefStroke[]; relations: Relation[];
+  /** What the reader checks beyond its general checks, for a character with confusable partners. */
+  rules?: ReaderRules;
+}
 
 /** Maps reference to learner: learner = [a b; c d] * ref + (tx, ty). */
 export interface Frame { a: number; b: number; c: number; d: number; tx: number; ty: number }
