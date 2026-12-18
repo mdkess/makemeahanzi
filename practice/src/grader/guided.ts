@@ -99,7 +99,12 @@ export function gradeGuidedStroke(state: GuidedState, stroke: TimedPoint[], opts
 
   // A stroke written in pieces or run into the next is already explained; it is not a later stroke.
   const continuous = !grade.checks.some((c) => (c.check === 'joined' || c.check === 'split') && c.severity === 'wrong');
-  const later = continuous ? laterStroke(ref, k, stroke, state, opts, !readerFails(grade)) : null;
+  // Until the frame is trusted, where a stroke lies in it means nothing (a correct stroke 1 written low sits
+  // where stroke 3 would be), so a stroke the reader passes is not named as a later one. A swap of two strokes
+  // of one kind is caught on the stroke after, against the learner's own strokes (arrangement, length order);
+  // one of another kind fails the kind check here.
+  const passes = !readerFails(grade);
+  const later = continuous && (state.frameTrusted || !passes) ? laterStroke(ref, k, stroke, state, opts, passes) : null;
   if (later !== null) {
     grade = finish(k, [...grade.checks, {
       check: 'wrongStroke', role: 'reader', severity: 'wrong', score: 0,

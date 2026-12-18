@@ -79,10 +79,14 @@ test('Free mode: write 打 with strokes 3 and 4 swapped, then Done', async ({ pa
 
 test('review fix 4: long notes stay inside the writing box', async ({ page }) => {
   await load(page, '打');
-  // 打's rising stroke starts at the far left; drawn first, it gets a long message anchored there.
-  await draw(page, reference('打').strokes[2]!.median);
+  // 打's rising stroke starts at the far left; drawn second, where the 竖钩 belongs, it gets a long message
+  // anchored there. (Drawn first, it reads as a 横 and passes: before the frame is trusted, a stroke the
+  // reader passes is not named as a later one.)
+  const R = reference('打');
+  await draw(page, R.strokes[0]!.median);
+  await draw(page, R.strokes[2]!.median);
   const note = page.locator('#g-notes text').first();
-  await expect(note).toContainText('That looks like stroke 3');
+  await expect(note).toContainText('Wrong direction — start from the other end');
   const box = (await page.locator('svg#surface').boundingBox())!;
   const nb = (await note.boundingBox())!;
   expect(nb.x).toBeGreaterThanOrEqual(box.x - 1);

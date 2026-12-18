@@ -3,7 +3,8 @@ import { startGuided, gradeGuidedStroke, hintPath, characterNotes } from '../src
 import { mapStroke, uniformFrame } from '../src/grader/frame';
 import { closestApproach, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
-import { writeStroke } from '../src/bench/synth';
+import { gradeEveryStroke } from '../src/bench/replay';
+import { NATURAL_VARIATION, writeStroke, writeVaried } from '../src/bench/synth';
 import type { Point, TimedPoint } from '../src/grader/types';
 import { readFileSync } from 'node:fs';
 import { acceptStroke } from '../src/grader/guided';
@@ -85,15 +86,56 @@ test('character notes report small and drifting writing', () => {
   expect(ids).toContain('drift');
 });
 
-test('review fix 1: a later stroke drawn first is called out even when it would grade close', () => {
-  for (const [ch, before, drawn, expected] of [['三', [], 1, 2], ['王', [], 1, 2], ['川', [0], 2, 3]] as const) {
+test('review fix 1: once the frame is trusted, a later stroke the reader would pass is called out by number', () => {
+  // 目 and 言: the first two strokes trust the frame, then a later 横 is drawn where the next 横 belongs.
+  for (const [ch, drawn] of [['目', 4], ['目', 3], ['言', 3]] as const) {
     const K = prepareReference(loadRaw(ch));
     let state = startGuided(K);
-    for (const i of before) state = gradeGuidedStroke(state, exact(K, i), {}).state;
+    for (const i of [0, 1]) state = gradeGuidedStroke(state, exact(K, i), {}).state;
+    expect(state.frameTrusted, ch).toBe(true);
     const res = gradeGuidedStroke(state, exact(K, drawn), {});
     expect(res.grade.feedback?.id, `${ch}`).toBe('wrongStroke');
-    expect(res.grade.feedback?.text, `${ch}`).toContain(`stroke ${expected}`);
+    expect(res.grade.feedback?.text, `${ch}`).toContain(`stroke ${drawn + 1}`);
   }
+});
+
+/** Every stroke of `ch` exactly as the font has it, scaled about the box centre and moved down by `dy`. */
+const placedExact = (ch: string, s: number, dy: number) => {
+  const K = prepareReference(loadRaw(ch));
+  return { K, strokes: K.strokes.map((_, i) => exact(K, i).map((p) => ({ ...p, x: 512 + (p.x - 512) * s, y: 512 + (p.y - 512) * s + dy }))) };
+};
+
+test('final F1: a correct stroke written low or small is not taken for a later stroke while the frame is untrusted', () => {
+  for (const [ch, s, dy] of [['三', 0.8, 120], ['三', 0.6, 200], ['王', 0.6, 200], ['丰', 1, 130]] as const) {
+    const { K, strokes } = placedExact(ch, s, dy);
+    const grades = gradeEveryStroke(K, strokes, { strictness: 0.5 });
+    expect(grades.map((g) => (g.severity === 'wrong' ? g.feedback?.text : 'passed')), `${ch} ×${s} ${dy} low`)
+      .toEqual(K.strokes.map(() => 'passed'));
+  }
+});
+
+test('final F1: 号 and 另 written naturally are not stopped as a later stroke at stroke 2', () => {
+  // Their short first stroke keeps the frame at the identity until stroke 2 is accepted.
+  for (const ch of ['号', '另']) {
+    const K = prepareReference(loadRaw(ch));
+    const stopped: number[] = [];
+    for (let seed = 1; seed <= 60; seed++) {
+      const grades = gradeEveryStroke(K, writeVaried(K, mulberry32(seed), NATURAL_VARIATION), { strictness: 0.5 });
+      if (grades.some((g) => g.checks.some((c) => c.check === 'wrongStroke' && c.severity === 'wrong'))) stopped.push(seed);
+    }
+    expect(stopped, ch).toEqual([]);
+  }
+}, 60_000);
+
+test('final F1: a same-kind swap while the frame is untrusted is stopped on the following stroke, by the arrangement', () => {
+  // 三 written bottom stroke first, then the middle one: the bottom stroke reads as a 横, so it passes; the
+  // middle one, written second, lies above it where stroke 2 belongs below stroke 1.
+  const { K, strokes } = placedExact('三', 1, 0);
+  const grades = gradeEveryStroke(K, [strokes[2]!, strokes[1]!], { strictness: 0.5 });
+  expect(grades[0]!.severity).not.toBe('wrong');
+  expect(grades[1]!.severity).toBe('wrong');
+  expect(grades[1]!.checks.find((c) => c.check === 'arrangement' && c.severity === 'wrong')?.feedback?.text)
+    .toBe('This stroke should be below stroke 1');
 });
 
 test('review fix 2: a crossing moved along the stroke is close, graded wrong', () => {

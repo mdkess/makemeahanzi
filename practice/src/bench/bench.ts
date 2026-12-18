@@ -13,7 +13,7 @@ import {
 export type Category =
   | 'correctGuided' | 'correctFree' | 'reverse' | 'dropHook' | 'shiftStart' | 'shorten' | 'crossToTee'
   | 'touchToGap' | 'swapOrder' | 'omitStroke' | 'extraStroke' | 'wrongStroke' | 'addCrossing' | 'removeCrossing'
-  | 'addHook' | 'splitStroke' | 'joinStrokes' | 'stretched' | 'earlyMistake';
+  | 'addHook' | 'splitStroke' | 'joinStrokes' | 'stretched' | 'earlyMistake' | 'guidedPlaced';
 
 export interface CategoryResult {
   n: number; hit: number; wrong: number;
@@ -28,7 +28,7 @@ export type BenchReport = Record<Category, CategoryResult>;
 const CATEGORIES: Category[] = [
   'correctGuided', 'correctFree', 'reverse', 'dropHook', 'shiftStart', 'shorten', 'crossToTee', 'touchToGap',
   'swapOrder', 'omitStroke', 'extraStroke', 'wrongStroke', 'addCrossing', 'removeCrossing', 'addHook',
-  'splitStroke', 'joinStrokes', 'stretched', 'earlyMistake',
+  'splitStroke', 'joinStrokes', 'stretched', 'earlyMistake', 'guidedPlaced',
 ];
 
 /** Mistakes the instructor reports and the reader lets through: caught by a close note, never a stop. */
@@ -67,6 +67,8 @@ function guided(ref: Reference, strokes: TimedPoint[][], opts: GradeOptions, tar
 
 /** Writing a stretched, slanted, small, off-centre character: unusual, but it still reads. */
 const STRETCHED = { ...NATURAL_VARIATION, aspect: 1.6, shear: 0.25, scale: [0.3, 1] as [number, number], offset: 250 };
+/** Natural writing, small or large and anywhere in the box: guided mode must not stop it before its frame is trusted. */
+const PLACED = { ...NATURAL_VARIATION, scale: [0.3, 1] as [number, number], offset: 250 };
 /** How far the first stroke is moved and how much it is rescaled in the earlyMistake category. */
 const EARLY_SHIFT = 90, EARLY_SCALE: [number, number] = [0.6, 1.3];
 
@@ -190,6 +192,15 @@ export function runBench(chars: string[], refs: Map<string, Reference>, seed: nu
       const ok = r.extra.length >= 1 && r.extra.every((u) => r.grades[u]?.severity === 'wrong');
       note(report.extraStroke, ok, `extra=${r.extra.join(',')}`, ch);
     }
+  }
+
+  // Drawn after every other category, so adding it moved none of their seeded rates.
+  for (const ch of chars) {
+    const ref = refs.get(ch);
+    if (!ref) continue;
+    const placed = guided(ref, writeVaried(ref, rand, PLACED), opts, null);
+    note(report.guidedPlaced, placed.failedAt === null,
+      placed.failedAt === null ? '' : failing(placed.grades[placed.failedAt]!).join('+'), `${ch} s${(placed.failedAt ?? 0) + 1}`);
   }
   return report;
 }
