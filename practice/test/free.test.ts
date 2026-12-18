@@ -1,15 +1,15 @@
 import { prepareReference } from '../src/grader/reference';
 import { hungarian } from '../src/grader/hungarian';
 import { gradeFree } from '../src/grader/free';
-import { mapStroke } from '../src/grader/frame';
-import { closestApproach, pointAt } from '../src/grader/geometry';
+import { frameScale, mapStroke, uniformFrame } from '../src/grader/frame';
+import { closestApproach, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
-import { writeStroke } from '../src/bench/synth';
+import { NO_VARIATION, writeStroke, writeVaried } from '../src/bench/synth';
 import type { TimedPoint } from '../src/grader/types';
 import { loadRaw } from './helpers';
 
 const R = prepareReference(loadRaw('打'));
-const F = { scale: 0.6, tx: 150, ty: 120 };
+const F = uniformFrame(0.6, 150, 120);
 const written = (seed: number): TimedPoint[][] => {
   const rand = mulberry32(seed);
   return R.strokes.map((s) => mapStroke(F, writeStroke(s.median, rand), 'toUser'));
@@ -64,7 +64,33 @@ test('review fix 3: one reversed stroke does not skew the frame for the others',
   const s = written(8);
   s[1] = [...s[1]!].reverse();
   const res = gradeFree(R, s, {});
-  expect(res.frame.scale).toBeCloseTo(0.6, 1);
+  expect(frameScale(res.frame)).toBeCloseTo(0.6, 1);
   expect(res.grades[1]?.checks.find((c) => c.check === 'direction')?.severity).toBe('wrong');
   for (const u of [0, 2, 3, 4]) expect(res.grades[u]?.severity, `stroke ${u + 1}`).not.toBe('wrong');
+});
+
+test('a character written small in a corner, tall and narrow, slanted and turned 8° reads', () => {
+  const rand = mulberry32(7);
+  const strokes = writeVaried(R, rand, { ...NO_VARIATION, wobble: 6 });
+  const rot = (8 * Math.PI) / 180, cos = Math.cos(rot), sin = Math.sin(rot);
+  const moved = strokes.map((s) => s.map((p) => {
+    const x0 = p.x * 0.6, y0 = p.y * 1.5;
+    const x1 = x0 + 0.2 * y0;
+    return { ...p, x: 200 + 0.35 * (cos * x1 - sin * y0), y: 200 + 0.35 * (sin * x1 + cos * y0) };
+  }));
+  const res = gradeFree(R, moved, {});
+  expect(res.assignment).toEqual([0, 1, 2, 3, 4]);
+  expect(res.missing).toEqual([]);
+  expect(res.extra).toEqual([]);
+});
+
+test('打 small in a corner, tall, narrow, slanted 0.2 and turned 8° reads, with no reader issue', () => {
+  const rot = (8 * Math.PI) / 180, cos = Math.cos(rot), sin = Math.sin(rot);
+  const moved = R.strokes.map((st) => resample(st.median, 30).map((p, i) => {
+    const x0 = p.x * 0.6, y0 = p.y * 1.5, x1 = x0 + 0.2 * y0;
+    return { x: 200 + 0.35 * (cos * x1 - sin * y0), y: 200 + 0.35 * (sin * x1 + cos * y0), t: i * 8 };
+  }));
+  const res = gradeFree(R, moved, {});
+  expect(res.reader.issues.map((f) => f.text)).toEqual([]);
+  expect(res.reader.reads).toBe(true);
 });

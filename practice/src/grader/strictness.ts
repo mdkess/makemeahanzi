@@ -1,4 +1,5 @@
-// One strictness dial (0 = lenient, 1 = strict) mapped to every grading threshold.
+// One strictness dial (0 = lenient, 1 = strict) mapped to every instructor threshold and the hint timing.
+// The reader's tolerances are fixed (READER in reader.ts): the dial never changes what stops a stroke.
 
 export interface Thresholds {
   /** Start/end distance from the reference, in reference units. */
@@ -15,8 +16,6 @@ export interface Thresholds {
   proportionClose: number; proportionWrong: number;
   /** How far (fraction of the stroke's length) a crossing may move along either stroke. */
   crossClose: number; crossWrong: number;
-  /** Minimum turn, in degrees, for a learner's stroke to count as hooked. */
-  hookTurnMin: number;
   /** Misses on one stroke before the hint shows by itself. */
   autoHintAfter: number;
   /** Position thresholds are multiplied by this while the learner's frame is not yet trusted. */
@@ -25,14 +24,14 @@ export interface Thresholds {
 
 export const LENIENT: Thresholds = {
   posClose: 90, posWrong: 200, posCloseFrac: 0.15, posWrongFrac: 0.35, lenClose: [0.65, 1.5], lenWrong: [0.4, 2.5],
-  angleClose: 16, angleWrong: 32, bendClose: 0.15, bendWrong: 0.32, proportionClose: 1.7, proportionWrong: 2.6,
-  crossClose: 0.1, crossWrong: 0.2, hookTurnMin: 30, autoHintAfter: 3, untrustedPosFactor: 2.5,
+  angleClose: 28, angleWrong: 44, bendClose: 0.15, bendWrong: 0.32, proportionClose: 1.7, proportionWrong: 2.6,
+  crossClose: 0.1, crossWrong: 0.2, autoHintAfter: 3, untrustedPosFactor: 2.5,
 };
 
 export const STRICT: Thresholds = {
   posClose: 40, posWrong: 100, posCloseFrac: 0.08, posWrongFrac: 0.2, lenClose: [0.85, 1.18], lenWrong: [0.6, 1.6],
-  angleClose: 8, angleWrong: 18, bendClose: 0.09, bendWrong: 0.18, proportionClose: 1.3, proportionWrong: 1.8,
-  crossClose: 0.05, crossWrong: 0.1, hookTurnMin: 50, autoHintAfter: 2, untrustedPosFactor: 2.0,
+  angleClose: 12, angleWrong: 26, bendClose: 0.09, bendWrong: 0.18, proportionClose: 1.3, proportionWrong: 1.8,
+  crossClose: 0.05, crossWrong: 0.1, autoHintAfter: 2, untrustedPosFactor: 2.0,
 };
 
 export const DEFAULT_STRICTNESS = 0.5;
@@ -57,7 +56,6 @@ export function thresholds(s = DEFAULT_STRICTNESS): Thresholds {
     proportionWrong: lerp(L.proportionWrong, S.proportionWrong, t),
     crossClose: lerp(L.crossClose, S.crossClose, t),
     crossWrong: lerp(L.crossWrong, S.crossWrong, t),
-    hookTurnMin: lerp(L.hookTurnMin, S.hookTurnMin, t),
     // Halves round down, so the default (0.5) gives the spec's two misses.
     autoHintAfter: Math.ceil(lerp(L.autoHintAfter, S.autoHintAfter, t) - 0.5),
     untrustedPosFactor: lerp(L.untrustedPosFactor, S.untrustedPosFactor, t),

@@ -1,6 +1,6 @@
 // The practice page: choose a character, write it, see how the grader judges each stroke.
 import {
-  characterNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, PRIORITY, startGuided, text,
+  characterNotes, endNotes, gradeFree, gradeGuidedStroke, hintPath, IDENTITY, mapStroke, startGuided,
   type Feedback, type Frame, type GuidedState, type Reference, type Severity, type StrokeGrade, type TimedPoint,
 } from '../grader/index';
 import { downloadAttempt } from './attempt';
@@ -31,7 +31,8 @@ const ui = {
 
 type Mode = 'guided' | 'free';
 
-interface Drawn { points: TimedPoint[]; path: SVGPathElement; grade: StrokeGrade | null; label: Severity | null }
+/** `undone`: an accepted stroke taken back (written before the stroke that comes first); its ink is gone. */
+interface Drawn { points: TimedPoint[]; path: SVGPathElement; grade: StrokeGrade | null; label: Severity | null; undone?: boolean }
 
 const state = {
   ref: null as Reference | null,
@@ -93,11 +94,16 @@ async function show(input: string): Promise<boolean> {
 
 const showRandom = async () => { await show(await randomCharacter()); };
 
-/** The one or two most useful notes from a finished character. */
-function topNotes(grades: StrokeGrade[]): Feedback[] {
-  const notes = grades.flatMap((gr) => (gr.feedback ? [gr.feedback] : []));
-  const rank = (f: Feedback) => (f.severity === 'wrong' ? 0 : 1) * 100 + PRIORITY.indexOf(f.id);
-  return notes.sort((a, b) => rank(a) - rank(b)).slice(0, 2);
+/**
+ * The notes that end a character that reads, from its strokes' grades and its own notes. A note points at
+ * its stroke: only the strokes whose findings made the notes get the quiet mark; other close strokes look ok.
+ */
+function showEndNotes(grades: (StrokeGrade | null)[], character: Feedback[]): Feedback[] {
+  const shown = endNotes(grades.filter((gr) => gr && gr.severity !== 'wrong'), character);
+  for (const d of state.drawn) {
+    if (d.grade?.severity === 'close') setSeverity(d.path, d.grade.feedback && shown.includes(d.grade.feedback) ? 'close' : 'ok');
+  }
+  return shown;
 }
 
 function finishCharacter(): void {
@@ -105,8 +111,7 @@ function finishCharacter(): void {
   if (!ref || !guided) return;
   state.finished = true;
   showOverlay(g.overlay, ref, guided.frame);
-  const grades = state.drawn.flatMap((d) => (d.grade && d.grade.severity !== 'wrong' ? [d.grade] : []));
-  const notes = [...topNotes(grades), ...characterNotes(ref, guided.frame)];
+  const notes = showEndNotes(state.drawn.map((d) => (d.undone ? null : d.grade)), characterNotes(ref, guided.frame));
   say(notes.length ? notes.map((n) => n.text).join(' · ') : `${ref.character} — nicely done`);
   logEvent('finish', {
     character: ref.character, mode: 'guided', verdict: characterVerdict(), notes: notes.map((n) => n.id),
@@ -119,6 +124,15 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: Stroke
   const before = state.guided;
   const res = gradeGuidedStroke(before, points, { strictness: strictness() });
   const { grade } = res;
+  if (res.ignored) {
+    // An accidental tap: its ink goes, and nothing else about the character changes.
+    path.remove();
+    logEvent('stroke', {
+      character: state.ref.character, mode: 'guided', strictness: strictness(), strokeIndex: before.current,
+      ...info, points: compactPoints(points), grade: null, ignored: true,
+    });
+    return;
+  }
   logEvent('stroke', {
     character: state.ref.character, mode: 'guided', strictness: strictness(), strokeIndex: before.current,
     attempt: before.misses + 1, ...info, points: compactPoints(points), grade: compactGrade(grade),
@@ -127,16 +141,23 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: Stroke
   state.drawn.push({ points, path, grade, label: null });
   state.lastChecks = grade.checks;
   clear(g.notes);
-  setSeverity(path, grade.severity);
-  buzz(grade.severity);
-  if (grade.feedback) showNote(g.notes, grade.feedback);
+  // While writing, only a stop shows: a close stroke is drawn like an ok one, and stays silent.
+  setSeverity(path, grade.severity === 'wrong' ? 'wrong' : 'ok');
+  if (grade.severity === 'wrong') buzz('wrong');
   if (grade.severity === 'wrong') {
+    // Only a real error speaks while writing; style findings wait for the end of the character.
+    if (grade.feedback) showNote(g.notes, grade.feedback);
     fadeOut(path);
+    if (res.rewound) {
+      // Written before the stroke that comes first: that stroke goes too, and the learner writes both again.
+      const prev = state.drawn.slice(0, -1).reverse().find((d) => !d.undone && d.grade && d.grade.severity !== 'wrong');
+      if (prev) { prev.undone = true; fadeOut(prev.path); }
+    }
     if (res.showHint) flashHint(g.hint, hintPath(res.state));
   }
   state.guided = res.state;
   if (res.done) finishCharacter();
-  else if (grade.severity !== 'wrong') strokePrompt();
+  else if (grade.severity !== 'wrong' || res.rewound) strokePrompt();
   updateDebug();
 }
 
@@ -165,28 +186,31 @@ function gradeAll(): void {
   state.drawn.forEach((d, u) => {
     const grade = res.grades[u] ?? null;
     d.grade = grade;
-    if (!grade) return;
+    if (!grade) { if (res.ignored.includes(u)) d.path.remove(); return; }
     setSeverity(d.path, grade.severity);
-    if (grade.feedback) showNote(g.notes, grade.feedback);
   });
-  const worst = res.grades.some((gr) => gr?.severity === 'wrong') ? 'wrong'
-    : res.grades.some((gr) => gr?.severity === 'close') ? 'close' : 'ok';
+  const worst = res.reader.reads ? (res.grades.some((gr) => gr?.severity === 'close') ? 'close' : 'ok') : 'wrong';
   buzz(worst);
   state.finished = true;
   state.freeFrame = res.frame;
   state.lastChecks = [];
   showOverlay(g.overlay, ref, res.frame);
-  const lines = [
-    ...res.orderIssues.map((f) => f.text),
-    ...res.missing.map((r) => text('missing', { n: r + 1 })),
-    ...(res.extra.length ? [text('extra')] : []),
-    ...res.notes.map((f) => f.text),
-  ];
-  say(lines.length ? lines.join(' · ') : worst === 'ok' ? `${ref.character} — nicely done` : `${ref.character} — see the notes`);
+  // A split stroke's pieces share one finding: pin each issue once.
+  const seen = new Set<string>();
+  const issues = res.reader.issues.filter((f) => !seen.has(f.text) && seen.add(f.text));
+  // No notes while the character doesn't read: its close strokes look ok, and only the reader speaks.
+  const shown = showEndNotes(res.reader.reads ? res.grades : [], res.reader.reads ? res.notes : []);
+  if (res.reader.reads) {
+    say([`${ref.character} reads well`, ...shown.map((n) => n.text)].join(' · '));
+  } else {
+    for (const f of issues) if (f.anchor) showNote(g.notes, f);
+    say(issues.length ? issues.map((f) => f.text).join(' · ') : `${ref.character} — see the notes`);
+  }
   logEvent('finish', {
     character: ref.character, mode: 'free', strictness: strictness(), verdict: worst, assignment: res.assignment,
-    grades: res.grades.map(compactGrade), missing: res.missing, extra: res.extra,
-    orderIssues: res.orderIssues.map((f) => f.text), notes: res.notes.map((f) => f.id), frame: compactFrame(res.frame),
+    grades: res.grades.map(compactGrade), missing: res.missing, extra: res.extra, ignored: res.ignored,
+    reads: res.reader.reads, readerIssues: issues.map((f) => f.id),
+    orderIssues: res.orderIssues.map((f) => f.text), notes: shown.map((f) => f.id), frame: compactFrame(res.frame),
   });
   ui.done.hidden = true;
   ui.replay.hidden = false;

@@ -64,7 +64,7 @@ export function showNote(g: SVGGElement, fb: Feedback, anchor: Point | null = fb
   return t;
 }
 
-const frameTransform = (f: Frame) => `translate(${f.tx} ${f.ty}) scale(${f.scale}) scale(1 -1) translate(0 -900)`;
+const frameTransform = (f: Frame) => `translate(${f.tx} ${f.ty}) matrix(${f.a} ${f.c} ${f.b} ${f.d} 0 0) scale(1 -1) translate(0 -900)`;
 
 /** Reference outlines (font coordinates) placed through `frame`. */
 export function drawOutlines(g: SVGGElement, outlines: string[], frame: Frame): void {

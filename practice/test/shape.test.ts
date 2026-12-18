@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gradeStroke } from '../src/grader/checks';
-import { IDENTITY, mapStroke } from '../src/grader/frame';
+import { IDENTITY, mapStroke, uniformFrame } from '../src/grader/frame';
 import { dist, pointAt, resample } from '../src/grader/geometry';
 import { prepareReference } from '../src/grader/reference';
 import type { Point, Reference, Severity, TimedPoint } from '../src/grader/types';
@@ -9,8 +9,9 @@ import { loadRaw } from './helpers';
 const ref = (ch: string) => prepareReference(loadRaw(ch));
 const timed = (pts: Point[]): TimedPoint[] => pts.map((p, i) => ({ x: p.x, y: p.y, t: i * 8 }));
 
+/** The shape check's severity as its thresholds graded it (the stroke's verdict caps it at close). */
 function shapeOf(r: Reference, i: number, pts: Point[]): Severity {
-  return gradeStroke(r, i, timed(pts), IDENTITY, true, { strictness: 0.5 }).checks.find((c) => c.check === 'shape')!.severity;
+  return gradeStroke(r, i, timed(pts), IDENTITY, true, { strictness: 0.5 }).checks.find((c) => c.check === 'shape')!.graded!;
 }
 
 /** Arc-length position (0..1) of each point of a polyline. */
@@ -47,10 +48,11 @@ test('a stroke has one corner per fold, even where the font rounds or notches th
   for (const [ch, n, corners] of cases) expect(ref(ch).strokes[n - 1]!.corners, `${ch} stroke ${n}`).toHaveLength(corners);
 });
 
-test('a straight stroke tilted 20° is close; tilted 35° it is wrong', () => {
+test('a straight stroke tilted 15° is ok; 25° is close; 40° grades wrong', () => {
   const r = ref('一');
-  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, 20))).toBe('close');
-  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, -35))).toBe('wrong');
+  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, 15))).toBe('ok');
+  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, 25))).toBe('close');
+  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, -40))).toBe('wrong');
 });
 
 test('one part of a folded stroke drawn 40% longer is still the right shape (纟, 口)', () => {
@@ -72,12 +74,12 @@ test('a flick may leave at a steeper angle than the font; the second part of a f
   const tie = ref('铁'), chi = ref('尺');
   const flick = tie.strokes[4]!, fold = chi.strokes[0]!;
   expect(shapeOf(tie, 4, turnAfter(flick.median, flick.corners[0]!, -30))).toBe('close');
-  expect(shapeOf(chi, 0, turnAfter(fold.median, fold.corners[0]!, 30))).toBe('wrong');
+  expect(shapeOf(chi, 0, turnAfter(fold.median, fold.corners[0]!, 40))).toBe('wrong');
 });
 
 test('real 竖提 attempts with a long vertical and a steep flick are close, not wrong (铁)', () => {
   const real = JSON.parse(readFileSync(new URL('./real/tie-stroke5.json', import.meta.url), 'utf8'));
-  const frame = { scale: 0.9420610350300861, tx: 50.03320808717149, ty: -31.484272813303107 };
+  const frame = uniformFrame(0.9420610350300861, 50.03320808717149, -31.484272813303107);
   const r = ref('铁');
   for (const { attempt, points } of real.attempts) {
     expect(shapeOf(r, 4, mapStroke(frame, points, 'toRef')), `attempt ${attempt}`).not.toBe('wrong');

@@ -5,13 +5,14 @@ import {
 } from './geometry';
 import { PRIORITY, text, type MessageArgs, type MessageId } from './messages';
 import { detectEndHook } from './reference';
+import { kindCheck, READER } from './reader';
 import { compareParts } from './shape';
 import { thresholds, type Thresholds } from './strictness';
 import type {
-  CheckName, CheckResult, Feedback, Frame, GradeOptions, Point, Reference, RefStroke, Severity, StrokeGrade, TimedPoint,
+  CheckName, CheckResult, CheckRole, Feedback, Frame, GradeOptions, Point, Reference, RefStroke, Severity, StrokeGrade,
+  TimedPoint,
 } from './types';
 
-const REVERSED_RATIO = 0.7;
 /** Learner strokes are resampled to about this spacing (ref units) before looking for a hook. */
 const HOOK_SAMPLE_SPACING = 12;
 /** Learners draw smaller hooks than the font does. */
@@ -55,7 +56,7 @@ function shapeCheck(r: RefStroke, u: Point[], frame: Frame, T: Thresholds): Chec
   });
   const p = parts[worstPart]!;
   const anchor = mapStroke(frame, [pointAt(u, (p.from + p.to) / 2)], 'toUser')[0]!;
-  return result('shape', worstSeverity, Math.max(0, worstScore), feedback('shape', worstSeverity, anchor),
+  return result('shape', 'instructor', worstSeverity, Math.max(0, worstScore), feedback('shape', worstSeverity, anchor),
     { part: worstPart + 1, angle: p.angle, bend: p.bend, proportion: p.proportion });
 }
 
@@ -67,10 +68,18 @@ export function feedback(id: MessageId, severity: Severity, anchor: Point | null
   return { id, text: text(id, args, severity), severity, anchor };
 }
 
+/**
+ * A check's result. An instructor check never stops a stroke: its severity is capped at close, and the
+ * severity its thresholds gave is kept in `graded` (its feedback's text still says how far off it is).
+ */
 export function result(
-  check: CheckName, severity: Severity, score: number, fb: Feedback | null, detail?: Record<string, number>,
+  check: CheckName, role: CheckRole, severity: Severity, score: number, fb: Feedback | null, detail?: Record<string, number>,
 ): CheckResult {
-  return { check, severity, score, feedback: severity === 'ok' ? null : fb, ...(detail ? { detail } : {}) };
+  const capped = role === 'instructor' && severity === 'wrong' ? 'close' : severity;
+  return {
+    check, role, severity: capped, score, feedback: severity === 'ok' || !fb ? null : { ...fb, severity: capped },
+    ...(role === 'instructor' ? { graded: severity } : {}), ...(detail ? { detail } : {}),
+  };
 }
 
 /** The most severe feedback, ties broken by PRIORITY. */
@@ -103,7 +112,7 @@ function positionCheck(
 ): CheckResult {
   const d = dist(user, ref);
   const severity = grade(d, close, wrong);
-  return result(check, severity, Math.max(0, 1 - d / wrong),
+  return result(check, 'instructor', severity, Math.max(0, 1 - d / wrong),
     feedback(check, severity, anchor, { dir: correction(user, ref) }), { distance: d });
 }
 
@@ -127,15 +136,16 @@ export function gradeStroke(
     const p = u[0] ?? { x: 0, y: 0 };
     checks.push(positionCheck('start', p, rStart, first, T.posClose * posFactor, T.posWrong * posFactor));
     checks.push(positionCheck('end', p, rEnd, last, endClose, endWrong));
-    checks.push(result('length', 'wrong', 0, feedback('tooShort', 'wrong', last), { ratio: 0 }));
-    checks.push(result('shape', 'wrong', 0, feedback('tooShort', 'wrong', last)));
+    checks.push(result('length', 'instructor', 'wrong', 0, feedback('tooShort', 'wrong', last), { ratio: 0 }));
+    checks.push(result('shape', 'instructor', 'wrong', 0, feedback('tooShort', 'wrong', last)));
+    checks.push(anchored(kindCheck(r, u), last));
     return finish(refIndex, checks);
   }
 
   // Direction: does the stroke fit better drawn the other way round?
   const fwd = meanAligned(u, r.median), rev = meanAligned([...u].reverse(), r.median);
-  const reversed = rev < REVERSED_RATIO * fwd;
-  checks.push(result('direction', reversed ? 'wrong' : 'ok', reversed ? 0 : 1,
+  const reversed = rev < READER.reversedRatio * fwd;
+  checks.push(result('direction', 'reader', reversed ? 'wrong' : 'ok', reversed ? 0 : 1,
     feedback('direction', 'wrong', first), { forward: fwd, reversed: rev }));
 
   checks.push(positionCheck('start', u[0]!, rStart, first, T.posClose * posFactor, T.posWrong * posFactor));
@@ -145,28 +155,43 @@ export function gradeStroke(
     const ratio = polylineLength(u) / r.length;
     const severity: Severity = ratio < T.lenWrong[0] || ratio > T.lenWrong[1] ? 'wrong'
       : ratio < T.lenClose[0] || ratio > T.lenClose[1] ? 'close' : 'ok';
-    checks.push(result('length', severity, Math.min(ratio, 1 / ratio),
+    checks.push(result('length', 'instructor', severity, Math.min(ratio, 1 / ratio),
       feedback(ratio < 1 ? 'tooShort' : 'tooLong', severity, last), { ratio }));
   }
 
   checks.push(shapeCheck(r, u, frame, T));
+  const kindAt = checks.length;
 
+  let hookMissed = false;
   const spaced = resample(u, Math.max(3, Math.round(polylineLength(u) / HOOK_SAMPLE_SPACING) + 1));
   const heading = Math.abs(toDeg(wrapAngle(finalHeading(u, HEADING_SPAN) - finalHeading(r.median, HEADING_SPAN))));
   if (r.endHook) {
-    const h = detectEndHook(spaced, T.hookTurnMin, USER_HOOK_MIN_TAIL);
+    const h = detectEndHook(spaced, READER.hookTurnMin, USER_HOOK_MIN_TAIL);
     // Cutting a curved hook's flick leaves a curve that still turns; it no longer ends heading the right way.
-    const ok = h !== null && h.sign === r.endHook.sign && heading <= HOOK_HEADING_TOL;
-    checks.push(result('hook', ok ? 'ok' : 'wrong', ok ? 1 : 0, feedback('missedHook', 'wrong', last),
+    hookMissed = !(h !== null && h.sign === r.endHook.sign && heading <= HOOK_HEADING_TOL);
+    checks.push(result('hook', 'reader', hookMissed ? 'wrong' : 'ok', hookMissed ? 0 : 1, feedback('missedHook', 'wrong', last),
       { turn: h?.turnDeg ?? 0, heading }));
   } else if (!r.hookOptional) {
-    const h = detectEndHook(spaced, EXTRA_HOOK_TURN, USER_HOOK_MIN_TAIL);
+    // Where an added hook changes the reading (于's hook on 干's vertical), it is the reader's, and it counts
+    // as a hook at the turn that counts for a hook the learner must draw.
+    const readerHook = ref.rules?.extraHookIsWrong?.includes(refIndex) ?? false;
+    const h = detectEndHook(spaced, readerHook ? READER.hookTurnMin : EXTRA_HOOK_TURN, USER_HOOK_MIN_TAIL);
     // A fold (尺's 横折) turns at the end too; it is a hook only if it ends heading away from the reference.
     const extra = h !== null && h.tailLength >= EXTRA_HOOK_MIN_TAIL && heading > HOOK_HEADING_TOL;
-    checks.push(result('hook', extra ? 'close' : 'ok', extra ? 0.5 : 1, feedback('extraHook', 'close', last),
-      { turn: h?.turnDeg ?? 0, heading }));
+    const detail = { turn: h?.turnDeg ?? 0, heading };
+    checks.push(readerHook
+      ? result('hook', 'reader', extra ? 'wrong' : 'ok', extra ? 0 : 1, feedback('extraHook', 'wrong', last), detail)
+      : result('hook', 'instructor', extra ? 'close' : 'ok', extra ? 0.5 : 1, feedback('extraHook', 'close', last), detail));
   }
+  // A missed hook on a stroke the data says is hooked is the hook check's to report; the rest of the
+  // stroke must still be the right kind. Without stroke types the hook was only measured, and may be a fold.
+  checks.splice(kindAt, 0, anchored(kindCheck(r, u, { withoutHook: hookMissed && r.type !== undefined }), pointAt(learner, 0.5)));
   return finish(refIndex, checks);
+}
+
+/** Points a check's feedback at `at` (learner units). */
+function anchored(c: CheckResult, at: Point): CheckResult {
+  return c.feedback ? { ...c, feedback: { ...c.feedback, anchor: at } } : c;
 }
 
 export function finish(refIndex: number, checks: CheckResult[]): StrokeGrade {

@@ -8,6 +8,7 @@ const tag = new URLSearchParams(location.search).has('e2e') ? 'e2e' : undefined;
 let seq = 0;
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** Points rounded to 0.1 box unit and 0.1 ms, relative to the stroke's first point in time. */
 export function compactPoints(points: TimedPoint[]): TimedPoint[] {
@@ -19,11 +20,13 @@ export function compactGrade(g: StrokeGrade | null) {
   if (!g) return null;
   return {
     refIndex: g.refIndex, severity: g.severity, messageId: g.feedback?.id ?? null, text: g.feedback?.text ?? null,
-    checks: g.checks.map((c) => ({ check: c.check, severity: c.severity, score: r1(c.score * 100) / 100, id: c.feedback?.id ?? null, detail: c.detail })),
+    checks: g.checks.map((c) => ({ check: c.check, role: c.role, severity: c.severity, score: r1(c.score * 100) / 100, id: c.feedback?.id ?? null, detail: c.detail })),
   };
 }
 
-export const compactFrame = (f: Frame) => ({ scale: Math.round(f.scale * 1000) / 1000, tx: r1(f.tx), ty: r1(f.ty) });
+export const compactFrame = (f: Frame) => ({
+  a: r3(f.a), b: r3(f.b), c: r3(f.c), d: r3(f.d), tx: r1(f.tx), ty: r1(f.ty),
+});
 
 export function logEvent(type: string, data: Record<string, unknown> = {}): void {
   const body = JSON.stringify({

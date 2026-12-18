@@ -25,5 +25,7 @@ test('the grader passes varied correct writing and catches each kind of mistake'
     'wrongStroke', 'addCrossing', 'removeCrossing', 'addHook'] as const) {
     expect(rate(r[k]), k).toBeGreaterThanOrEqual(0.9);
   }
+  for (const k of ['splitStroke', 'joinStrokes'] as const) expect(rate(r[k]), k).toBeGreaterThanOrEqual(0.9);
+  for (const k of ['stretched', 'earlyMistake', 'guidedPlaced'] as const) expect(rate(r[k]), k).toBeGreaterThanOrEqual(0.97);
   expect(r.touchToGap.wrong).toBe(0);
 }, 300_000);

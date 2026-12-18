@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Vite allows one dev server per project, so tests reuse the normal dev port (and a running server).
-const PORT = 5173;
+// A second checkout (a git worktree) sets PRACTICE_PORT so it tests its own code, not the main checkout's server.
+const PORT = Number(process.env.PRACTICE_PORT ?? 5173);
 
 export default defineConfig({
   testDir: 'e2e',

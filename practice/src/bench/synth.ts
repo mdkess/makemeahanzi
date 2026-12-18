@@ -1,5 +1,7 @@
 // Synthetic handwriting generated from reference medians, for testing the grader without a human.
 import { angleOf, closestApproach, dist, pointAt, polylineLength, polylineLength as len, resample } from '../grader/geometry';
+import { SPLIT_MAX_PREFIX } from '../grader/continuity';
+import { classifyPair, REF_TOUCH_DIST } from '../grader/relations';
 import type { Point, Reference, TimedPoint } from '../grader/types';
 
 export interface WriteOptions { wobble?: number; overshoot?: number; points?: number; msPerPoint?: number }
@@ -136,17 +138,50 @@ export function dropHook(ref: Reference, rand: () => number): Mistake | null {
   return { strokes: place(s, rand), target: i, expect: 'missedHook' };
 }
 
-export function shiftStart(ref: Reference, rand: () => number): Mistake | null {
+/**
+ * For the instructor's mistakes: `styleOnly` keeps to mistakes the reader has no reason to stop, so they
+ * measure the instructor alone. Without it, a shifted stroke may land across another stroke, and a
+ * shortened one may lose its hook or a leg: the reader rightly stops those.
+ */
+export interface StyleOptions { styleOnly?: boolean }
+
+/** How far (box units) a moved stroke must stay from a stroke it doesn't cross in the reference. */
+const STYLE_CLEARANCE = 40;
+/** A crossing kept by a moved stroke must lie at least this far (fraction of each stroke) from its ends. */
+const STYLE_CROSS_MARGIN = 0.15;
+
+/** Moving stroke i by (dx, dy) leaves its crossings with the strokes before it as they were, clearly. */
+function keepsCrossings(ref: Reference, i: number, dx: number, dy: number): boolean {
+  const moved = ref.strokes[i]!.median.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  return ref.strokes.slice(0, i).every((other, j) => {
+    const crosses = ref.relations.some((r) => r.kind === 'cross' && ((r.a === i && r.b === j) || (r.a === j && r.b === i)));
+    if (!crosses) return closestApproach(moved, other.median).dist > STYLE_CLEARANCE;
+    const c = classifyPair(moved, other.median, REF_TOUCH_DIST);
+    const inner = (t: number) => t >= STYLE_CROSS_MARGIN && t <= 1 - STYLE_CROSS_MARGIN;
+    return c?.kind === 'cross' && inner(c.ta) && inner(c.tb);
+  });
+}
+
+export function shiftStart(ref: Reference, rand: () => number, opts: StyleOptions = {}): Mistake | null {
   if (ref.strokes.length <= FIRST_FAIR) return null;
   const i = pickIndex(rand, FIRST_FAIR, ref.strokes.length);
   const s = writeInRefSpace(ref, rand, 0.1);
-  const a = rand() * 2 * Math.PI;
+  const drawn = rand() * 2 * Math.PI;
+  // With styleOnly, the first of eight directions (from the one drawn) that keeps the crossings as they were.
+  const a = opts.styleOnly
+    ? Array.from({ length: 8 }, (_, k) => drawn + (k * Math.PI) / 4).find((t) => keepsCrossings(ref, i, 180 * Math.cos(t), 180 * Math.sin(t)))
+    : drawn;
+  if (a === undefined) return null;
   s[i] = translate(s[i]!, 180 * Math.cos(a), 180 * Math.sin(a));
   return { strokes: place(s, rand), target: i, expect: 'start' };
 }
 
-export function shorten(ref: Reference, rand: () => number): Mistake | null {
-  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.length >= 150).map((st) => st.index);
+export function shorten(ref: Reference, rand: () => number, opts: StyleOptions = {}): Mistake | null {
+  // With styleOnly: a stroke with no corner and no hook, whose crossings all lie well inside the part kept.
+  const plain = (st: Reference['strokes'][number]) => st.corners.length === 0 && !st.endHook && !st.hookOptional &&
+    ref.relations.every((r) => r.kind !== 'cross' || (r.a === st.index ? r.ta : r.b === st.index ? r.tb : 0) <= 0.3);
+  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.length >= 150 && (!opts.styleOnly || plain(st)))
+    .map((st) => st.index);
   if (!candidates.length) return null;
   const i = candidates[pickIndex(rand, 0, candidates.length)]!;
   const s = writeInRefSpace(ref, rand, 0.1);
@@ -264,6 +299,47 @@ export function removeCrossing(ref: Reference, rand: () => number): Mistake | nu
   s[k] = writeStroke(part, rand, { overshoot: 0 });
   // A shortened stroke whose ink still reaches the other stroke is told to stick out past it: also right.
   return { strokes: place(s, rand), target: k, expect: 'shouldCross', alsoAccept: ['shouldStickOut'] };
+}
+
+/** The part of a median between arc-length fractions `from` and `to`. */
+function medianPart(m: Point[], from: number, to: number): Point[] {
+  const total = len(m);
+  const inside = m.filter((_, k) => {
+    const at = len(m.slice(0, k + 1)) / total;
+    return at > from && at < to;
+  });
+  return [pointAt(m, from), ...inside, pointAt(m, to)];
+}
+
+/** A split's first piece is at least this much of the stroke: an earlier corner is a lead-in, not a part. */
+const SPLIT_MIN_PREFIX = 0.2;
+
+/**
+ * Writes a stroke that turns a corner as two strokes, lifting the pen at its first corner (日's 横折 as 横,
+ * 竖). Only a corner with a real part of the stroke on each side: a hook written on its own is a missed hook.
+ * Like the other mistakes judged by where the stroke is, it targets a stroke after the frame is trusted.
+ */
+export function splitStroke(ref: Reference, rand: () => number): Mistake | null {
+  const candidates = ref.strokes.filter((st) => st.index >= FIRST_FAIR && st.corners.length > 0 &&
+    st.corners[0]! >= SPLIT_MIN_PREFIX && st.corners[0]! <= SPLIT_MAX_PREFIX).map((st) => st.index);
+  if (!candidates.length) return null;
+  const i = candidates[pickIndex(rand, 0, candidates.length)]!;
+  const r = ref.strokes[i]!, c = r.corners[0]!;
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const first = writeStroke(medianPart(r.median, 0, c), rand);
+  const second = writeStroke(medianPart(r.median, c, 1), rand);
+  s.splice(i, 1, first, second);
+  return { strokes: place(s, rand), target: i, expect: 'splitStroke' };
+}
+
+/** Writes two consecutive strokes as one, the pen running straight from the end of the first to the start of the second. */
+export function joinStrokes(ref: Reference, rand: () => number): Mistake | null {
+  if (ref.strokes.length < 2) return null;
+  const k = pickIndex(rand, 0, ref.strokes.length - 1);
+  const s = writeInRefSpace(ref, rand, 0.1);
+  const both = [...ref.strokes[k]!.median, ...ref.strokes[k + 1]!.median];
+  s.splice(k, 2, writeStroke(both, rand, { points: 80 }));
+  return { strokes: place(s, rand), target: k, expect: 'joinedStrokes' };
 }
 
 /** Adds a flick to the end of a long stroke that has no hook. */
