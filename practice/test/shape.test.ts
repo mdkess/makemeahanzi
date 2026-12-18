@@ -48,10 +48,11 @@ test('a stroke has one corner per fold, even where the font rounds or notches th
   for (const [ch, n, corners] of cases) expect(ref(ch).strokes[n - 1]!.corners, `${ch} stroke ${n}`).toHaveLength(corners);
 });
 
-test('a straight stroke tilted 20° is close; tilted 35° it is wrong', () => {
+test('a straight stroke tilted 15° is ok; 25° is close; 40° grades wrong', () => {
   const r = ref('一');
-  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, 20))).toBe('close');
-  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, -35))).toBe('wrong');
+  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, 15))).toBe('ok');
+  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, 25))).toBe('close');
+  expect(shapeOf(r, 0, turnAfter(r.strokes[0]!.median, 0, -40))).toBe('wrong');
 });
 
 test('one part of a folded stroke drawn 40% longer is still the right shape (纟, 口)', () => {
@@ -73,7 +74,7 @@ test('a flick may leave at a steeper angle than the font; the second part of a f
   const tie = ref('铁'), chi = ref('尺');
   const flick = tie.strokes[4]!, fold = chi.strokes[0]!;
   expect(shapeOf(tie, 4, turnAfter(flick.median, flick.corners[0]!, -30))).toBe('close');
-  expect(shapeOf(chi, 0, turnAfter(fold.median, fold.corners[0]!, 30))).toBe('wrong');
+  expect(shapeOf(chi, 0, turnAfter(fold.median, fold.corners[0]!, 40))).toBe('wrong');
 });
 
 test('real 竖提 attempts with a long vertical and a steep flick are close, not wrong (铁)', () => {

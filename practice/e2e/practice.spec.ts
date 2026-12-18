@@ -141,6 +141,31 @@ test('guided: a stroke far from the font\'s position is kept, with no note while
   await expect(page.locator('#g-notes text')).toHaveCount(0);
 });
 
+test('guided: a close stroke looks like an ok one while writing; its note marks it at the end', async ({ page }) => {
+  await load(page, '十');
+  const R = reference('十');
+  const m = R.strokes[0]!.median;
+  const a = (25 * Math.PI) / 180;
+  const o = m[0]!;
+  const tilted = m.map((p) => ({
+    x: o.x + (p.x - o.x) * Math.cos(a) - (p.y - o.y) * Math.sin(a),
+    y: o.y + (p.x - o.x) * Math.sin(a) + (p.y - o.y) * Math.cos(a),
+  }));
+  await draw(page, tilted);
+  await expect(page.locator('#g-ink path.ok')).toHaveCount(1);
+  await expect(page.locator('#g-ink path.close')).toHaveCount(0);
+  await expect(page.locator('#g-notes text')).toHaveCount(0);
+  await page.locator('#debug-toggle').click();
+  await expect(page.locator('#debug .sev-close').first()).toBeAttached();
+  await draw(page, R.strokes[1]!.median);
+  await expect(page.locator('#g-overlay')).toBeVisible();
+  await expect(page.locator('#message')).not.toContainText('nicely done');
+  // Each note shown (here one per stroke: its end, and the crossing it moved) marks the stroke it came from.
+  const notes = (await page.locator('#message').innerText()).split(' · ');
+  expect(notes).toHaveLength(2);
+  await expect(page.locator('#g-ink path.close')).toHaveCount(2);
+});
+
 test('guided: an accidental tap leaves no ink, no note and no graded stroke', async ({ page }) => {
   await load(page, '人');
   await draw(page, reference('人').strokes[0]!.median);

@@ -24,13 +24,13 @@ export interface Thresholds {
 
 export const LENIENT: Thresholds = {
   posClose: 90, posWrong: 200, posCloseFrac: 0.15, posWrongFrac: 0.35, lenClose: [0.65, 1.5], lenWrong: [0.4, 2.5],
-  angleClose: 16, angleWrong: 32, bendClose: 0.15, bendWrong: 0.32, proportionClose: 1.7, proportionWrong: 2.6,
+  angleClose: 28, angleWrong: 44, bendClose: 0.15, bendWrong: 0.32, proportionClose: 1.7, proportionWrong: 2.6,
   crossClose: 0.1, crossWrong: 0.2, autoHintAfter: 3, untrustedPosFactor: 2.5,
 };
 
 export const STRICT: Thresholds = {
   posClose: 40, posWrong: 100, posCloseFrac: 0.08, posWrongFrac: 0.2, lenClose: [0.85, 1.18], lenWrong: [0.6, 1.6],
-  angleClose: 8, angleWrong: 18, bendClose: 0.09, bendWrong: 0.18, proportionClose: 1.3, proportionWrong: 1.8,
+  angleClose: 12, angleWrong: 26, bendClose: 0.09, bendWrong: 0.18, proportionClose: 1.3, proportionWrong: 1.8,
   crossClose: 0.05, crossWrong: 0.1, autoHintAfter: 2, untrustedPosFactor: 2.0,
 };
 

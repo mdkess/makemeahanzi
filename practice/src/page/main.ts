@@ -106,7 +106,10 @@ function finishCharacter(): void {
   state.finished = true;
   showOverlay(g.overlay, ref, guided.frame);
   const grades = state.drawn.flatMap((d) => (d.grade && d.grade.severity !== 'wrong' ? [d.grade] : []));
-  const notes = [...topNotes(grades), ...characterNotes(ref, guided.frame)];
+  const shown = topNotes(grades);
+  // The note points at its stroke: only the strokes whose findings made the notes get the quiet mark.
+  for (const d of state.drawn) if (d.grade?.feedback && shown.includes(d.grade.feedback)) setSeverity(d.path, 'close');
+  const notes = [...shown, ...characterNotes(ref, guided.frame)];
   say(notes.length ? notes.map((n) => n.text).join(' · ') : `${ref.character} — nicely done`);
   logEvent('finish', {
     character: ref.character, mode: 'guided', verdict: characterVerdict(), notes: notes.map((n) => n.id),
@@ -136,8 +139,9 @@ function onGuidedStroke(points: TimedPoint[], path: SVGPathElement, info: Stroke
   state.drawn.push({ points, path, grade, label: null });
   state.lastChecks = grade.checks;
   clear(g.notes);
-  setSeverity(path, grade.severity);
-  buzz(grade.severity);
+  // While writing, only a stop shows: a close stroke is drawn like an ok one, and stays silent.
+  setSeverity(path, grade.severity === 'wrong' ? 'wrong' : 'ok');
+  if (grade.severity === 'wrong') buzz('wrong');
   if (grade.severity === 'wrong') {
     // Only a real error speaks while writing; style findings wait for the end of the character.
     if (grade.feedback) showNote(g.notes, grade.feedback);
