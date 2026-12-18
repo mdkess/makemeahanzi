@@ -153,6 +153,8 @@ test('guided: an accidental tap leaves no ink, no note and no graded stroke', as
   await expect(page.locator('#message')).toContainText('stroke 2 of 2');
   await page.locator('#debug-toggle').click();
   await expect(page.locator('#debug')).toContainText('Last stroke');
+  await expect(page.locator('#debug h4', { hasText: 'Stroke' })).toHaveCount(1);
+  await expect(page.locator('#debug select[data-i]')).toHaveCount(1);
 });
 
 test('free: a tall, narrow 打 in the corner reads', async ({ page }) => {
@@ -162,8 +164,7 @@ test('free: a tall, narrow 打 in the corner reads', async ({ page }) => {
   for (const s of reference('打').strokes) {
     await draw(page, s.median.map((p) => {
       const x0 = p.x * 0.6, y0 = p.y * 1.5;
-      // No 0.2 slant: the grader reads a 0.2 shear of the exact medians as a reader issue (see task report).
-      const x1 = x0;
+      const x1 = x0 + 0.2 * y0;
       return { x: 200 + 0.35 * (cos * x1 - sin * y0), y: 200 + 0.35 * (sin * x1 + cos * y0) };
     }));
   }
@@ -191,5 +192,7 @@ test('debug panel shows each check\'s role', async ({ page }) => {
   await load(page, '人');
   await page.locator('#debug-toggle').click();
   await draw(page, reference('人').strokes[0]!.median);
-  await expect(page.locator('#debug')).toContainText('reader');
+  await expect(page.locator('#debug th', { hasText: 'role' })).toHaveCount(1);
+  await expect(page.locator('#debug tr.sev-ok td:nth-child(2)', { hasText: /^reader$/ }).first()).toBeVisible();
+  await expect(page.locator('#debug tr.sev-ok td:nth-child(2)', { hasText: /^instructor$/ }).first()).toBeVisible();
 });

@@ -111,6 +111,13 @@ function touchRule(must: boolean, gap: number, verdict: Verdict): Verdict {
   return verdict;
 }
 
+/** The shortest part of either reference stroke that lies past where they cross (reference units). */
+function crossProtrusion(ref: Reference, k: number, j: number): number {
+  const c = closestApproach(ref.strokes[k]!.median, ref.strokes[j]!.median);
+  const past = (t: number, length: number) => Math.min(t, 1 - t) * length;
+  return Math.min(past(c.ta, ref.strokes[k]!.length), past(c.tb, ref.strokes[j]!.length));
+}
+
 /**
  * Relationship checks between reference stroke `k` and every other stroke the learner has drawn.
  * `userByRef[i]` is the learner's stroke for reference stroke i (learner coordinates), or null.
@@ -130,7 +137,11 @@ export function checkRelations(
     const joinDist = refRel && refRel.kind !== 'cross' ? Math.max(2 * inkHalfWidth + JOIN_GAP,
       scale * (closestApproach(ref.strokes[k]!.median, ref.strokes[j]!.median).dist + JOIN_SLACK)) : inkTouch;
     // Where the reference crosses, any protrusion past the other stroke's ink counts, however long the stroke.
-    const userRel = classifyPair(mine, other, joinDist, inkTouch, refRel?.kind === 'cross' ? 0 : undefined);
+    // The ink is a fixed width, so in small writing a crossing the font puts well inside a stroke falls within
+    // an ink's width of its end: a stroke counts as sticking out when it protrudes over half what the font's
+    // does at the learner's size, up to the usual ink allowance.
+    const endDist = refRel?.kind === 'cross' ? Math.min(inkTouch, crossProtrusion(ref, k, j) * scale) : inkTouch;
+    const userRel = classifyPair(mine, other, joinDist, endDist, refRel?.kind === 'cross' ? 0 : undefined);
     let verdict = judge(refRel?.kind ?? null, userRel?.kind ?? null);
     if (!verdict && refRel?.kind === 'tee' && userRel?.kind === 'tee') {
       verdict = teeDirection(refRel, userRel.first === 'a' ? k : j, refRel.b === k ? userRel.ta : userRel.tb, k, userByRef, scale);

@@ -192,7 +192,7 @@ function gradeAll(): void {
     say([`${ref.character} reads well`, ...notes.map((n) => n.text)].join(' · '));
   } else {
     for (const f of issues) if (f.anchor) showNote(g.notes, f);
-    say(issues.map((f) => f.text).join(' · '));
+    say(issues.length ? issues.map((f) => f.text).join(' · ') : `${ref.character} — see the notes`);
   }
   logEvent('finish', {
     character: ref.character, mode: 'free', strictness: strictness(), verdict: worst, assignment: res.assignment,

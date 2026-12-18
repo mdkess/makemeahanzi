@@ -2,7 +2,7 @@ import { prepareReference } from '../src/grader/reference';
 import { hungarian } from '../src/grader/hungarian';
 import { gradeFree } from '../src/grader/free';
 import { frameScale, mapStroke, uniformFrame } from '../src/grader/frame';
-import { closestApproach, pointAt } from '../src/grader/geometry';
+import { closestApproach, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { NO_VARIATION, writeStroke, writeVaried } from '../src/bench/synth';
 import type { TimedPoint } from '../src/grader/types';
@@ -82,4 +82,15 @@ test('a character written small in a corner, tall and narrow, slanted and turned
   expect(res.assignment).toEqual([0, 1, 2, 3, 4]);
   expect(res.missing).toEqual([]);
   expect(res.extra).toEqual([]);
+});
+
+test('打 small in a corner, tall, narrow, slanted 0.2 and turned 8° reads, with no reader issue', () => {
+  const rot = (8 * Math.PI) / 180, cos = Math.cos(rot), sin = Math.sin(rot);
+  const moved = R.strokes.map((st) => resample(st.median, 30).map((p, i) => {
+    const x0 = p.x * 0.6, y0 = p.y * 1.5, x1 = x0 + 0.2 * y0;
+    return { x: 200 + 0.35 * (cos * x1 - sin * y0), y: 200 + 0.35 * (sin * x1 + cos * y0), t: i * 8 };
+  }));
+  const res = gradeFree(R, moved, {});
+  expect(res.reader.issues.map((f) => f.text)).toEqual([]);
+  expect(res.reader.reads).toBe(true);
 });
