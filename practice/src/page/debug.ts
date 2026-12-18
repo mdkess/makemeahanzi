@@ -36,7 +36,7 @@ export function renderDebug(section: HTMLElement, view: DebugView, handlers: Deb
   const f = view.frame;
   section.innerHTML =
     view.groups.map((gr) => `<h4>${gr.title}</h4>${checkTable(gr.checks)}`).join('') +
-    `<h4>Frame</h4><div>scale=${fmt(f.scale)} tx=${fmt(f.tx)} ty=${fmt(f.ty)} ${view.frameTrusted ? 'trusted' : 'provisional'}</div>` +
+    `<h4>Frame</h4><div>a=${fmt(f.a)} b=${fmt(f.b)} c=${fmt(f.c)} d=${fmt(f.d)} tx=${fmt(f.tx)} ty=${fmt(f.ty)} ${view.frameTrusted ? 'trusted' : 'provisional'}</div>` +
     `<h4>Thresholds at strictness ${fmt(view.strictness)}</h4><div>threshold: ${thresholdLine(view.strictness)}</div>` +
     `<h4>Labels (correct them before Save attempt)</h4><table>${view.strokes.map((s, i) =>
       `<tr><td>${i + 1}</td><td class="sev-${s.grader}">grader: ${s.grader}</td><td><select data-i="${i}">${

@@ -1,6 +1,6 @@
 // End-of-character notes about size and placement (never shown per stroke).
 import { feedback } from './checks';
-import { toUser } from './frame';
+import { frameScale, toUser } from './frame';
 import { bbox } from './geometry';
 import type { Feedback, Frame, Reference } from './types';
 
@@ -11,8 +11,8 @@ const DRIFT_LIMIT = 154;
 
 export function characterNotes(ref: Reference, frame: Frame): Feedback[] {
   const notes: Feedback[] = [];
-  if (frame.scale < SMALL_SCALE) notes.push(feedback('small', 'close', null));
-  if (frame.scale > LARGE_SCALE) notes.push(feedback('large', 'close', null));
+  if (frameScale(frame) < SMALL_SCALE) notes.push(feedback('small', 'close', null));
+  if (frameScale(frame) > LARGE_SCALE) notes.push(feedback('large', 'close', null));
   const b = bbox(ref.strokes.flatMap((s) => s.median));
   const center = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   const placed = toUser(frame, center);

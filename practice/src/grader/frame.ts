@@ -2,11 +2,18 @@
 import { bbox, resample } from './geometry';
 import type { Frame, Point } from './types';
 
-export const IDENTITY: Frame = { scale: 1, tx: 0, ty: 0 };
+export const uniformFrame = (scale: number, tx: number, ty: number): Frame => ({ a: scale, b: 0, c: 0, d: scale, tx, ty });
+export const IDENTITY: Frame = uniformFrame(1, 0, 0);
+
+/** The linear size of the frame: the square root of its area scale. */
+export const frameScale = (f: Frame): number => Math.sqrt(Math.abs(f.a * f.d - f.b * f.c));
 const FIT_POINTS = 16;
 
-export const toUser = (f: Frame, p: Point): Point => ({ x: f.scale * p.x + f.tx, y: f.scale * p.y + f.ty });
-export const toRef = (f: Frame, p: Point): Point => ({ x: (p.x - f.tx) / f.scale, y: (p.y - f.ty) / f.scale });
+export const toUser = (f: Frame, p: Point): Point => ({ x: f.a * p.x + f.b * p.y + f.tx, y: f.c * p.x + f.d * p.y + f.ty });
+export const toRef = (f: Frame, p: Point): Point => {
+  const det = f.a * f.d - f.b * f.c, x = p.x - f.tx, y = p.y - f.ty;
+  return { x: (f.d * x - f.b * y) / det, y: (-f.c * x + f.a * y) / det };
+};
 
 export function mapStroke<T extends Point>(f: Frame, pts: T[], dir: 'toRef' | 'toUser'): T[] {
   const map = dir === 'toRef' ? toRef : toUser;
@@ -33,7 +40,7 @@ export function fitFrame(pairs: { ref: Point[]; user: Point[] }[]): Frame {
     den += dr.x * dr.x + dr.y * dr.y;
   }
   const scale = den === 0 || num <= 0 ? 1 : num / den;
-  return { scale, tx: uc.x - scale * rc.x, ty: uc.y - scale * rc.y };
+  return uniformFrame(scale, uc.x - scale * rc.x, uc.y - scale * rc.y);
 }
 
 /** Maps the reference bounding box's center onto the user's, scaled by the ratio of their diagonals. */
@@ -45,5 +52,5 @@ export function bboxFrame(ref: Point[][], user: Point[][]): Frame {
   const scale = ud / rd;
   const rc = { x: (rb.minX + rb.maxX) / 2, y: (rb.minY + rb.maxY) / 2 };
   const uc = { x: (ub.minX + ub.maxX) / 2, y: (ub.minY + ub.maxY) / 2 };
-  return { scale, tx: uc.x - scale * rc.x, ty: uc.y - scale * rc.y };
+  return uniformFrame(scale, uc.x - scale * rc.x, uc.y - scale * rc.y);
 }

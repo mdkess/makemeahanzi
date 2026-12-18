@@ -1,7 +1,7 @@
 import { prepareReference } from '../src/grader/reference';
 import { hungarian } from '../src/grader/hungarian';
 import { gradeFree } from '../src/grader/free';
-import { mapStroke } from '../src/grader/frame';
+import { frameScale, mapStroke, uniformFrame } from '../src/grader/frame';
 import { closestApproach, pointAt } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { writeStroke } from '../src/bench/synth';
@@ -9,7 +9,7 @@ import type { TimedPoint } from '../src/grader/types';
 import { loadRaw } from './helpers';
 
 const R = prepareReference(loadRaw('打'));
-const F = { scale: 0.6, tx: 150, ty: 120 };
+const F = uniformFrame(0.6, 150, 120);
 const written = (seed: number): TimedPoint[][] => {
   const rand = mulberry32(seed);
   return R.strokes.map((s) => mapStroke(F, writeStroke(s.median, rand), 'toUser'));
@@ -64,7 +64,7 @@ test('review fix 3: one reversed stroke does not skew the frame for the others',
   const s = written(8);
   s[1] = [...s[1]!].reverse();
   const res = gradeFree(R, s, {});
-  expect(res.frame.scale).toBeCloseTo(0.6, 1);
+  expect(frameScale(res.frame)).toBeCloseTo(0.6, 1);
   expect(res.grades[1]?.checks.find((c) => c.check === 'direction')?.severity).toBe('wrong');
   for (const u of [0, 2, 3, 4]) expect(res.grades[u]?.severity, `stroke ${u + 1}`).not.toBe('wrong');
 });

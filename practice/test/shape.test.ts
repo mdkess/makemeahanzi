@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gradeStroke } from '../src/grader/checks';
-import { IDENTITY, mapStroke } from '../src/grader/frame';
+import { IDENTITY, mapStroke, uniformFrame } from '../src/grader/frame';
 import { dist, pointAt, resample } from '../src/grader/geometry';
 import { prepareReference } from '../src/grader/reference';
 import type { Point, Reference, Severity, TimedPoint } from '../src/grader/types';
@@ -77,7 +77,7 @@ test('a flick may leave at a steeper angle than the font; the second part of a f
 
 test('real 竖提 attempts with a long vertical and a steep flick are close, not wrong (铁)', () => {
   const real = JSON.parse(readFileSync(new URL('./real/tie-stroke5.json', import.meta.url), 'utf8'));
-  const frame = { scale: 0.9420610350300861, tx: 50.03320808717149, ty: -31.484272813303107 };
+  const frame = uniformFrame(0.9420610350300861, 50.03320808717149, -31.484272813303107);
   const r = ref('铁');
   for (const { attempt, points } of real.attempts) {
     expect(shapeOf(r, 4, mapStroke(frame, points, 'toRef')), `attempt ${attempt}`).not.toBe('wrong');

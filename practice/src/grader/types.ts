@@ -34,8 +34,8 @@ export interface RefStroke {
 
 export interface Reference { character: string; outlines: string[]; strokes: RefStroke[]; relations: Relation[] }
 
-/** Maps reference to learner: learner = scale * ref + (tx, ty). */
-export interface Frame { scale: number; tx: number; ty: number }
+/** Maps reference to learner: learner = [a b; c d] * ref + (tx, ty). */
+export interface Frame { a: number; b: number; c: number; d: number; tx: number; ty: number }
 
 export type CheckName = 'direction' | 'wrongStroke' | 'relation' | 'hook' | 'start' | 'end' | 'length' | 'shape';
 

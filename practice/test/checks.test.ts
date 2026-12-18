@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { prepareReference } from '../src/grader/reference';
 import { gradeStroke } from '../src/grader/checks';
-import { mapStroke } from '../src/grader/frame';
+import { mapStroke, uniformFrame } from '../src/grader/frame';
 import { polylineLength, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { writeStroke } from '../src/bench/synth';
@@ -9,7 +9,7 @@ import type { Point, TimedPoint } from '../src/grader/types';
 import { loadRaw } from './helpers';
 
 const R = prepareReference(loadRaw('打'));
-const I = { scale: 1, tx: 0, ty: 0 };
+const I = uniformFrame(1, 0, 0);
 const timed = (pts: Point[]): TimedPoint[] => pts.map((p, i) => ({ x: p.x, y: p.y, t: i * 8 }));
 const exact = (i: number) => timed(resample(R.strokes[i]!.median, 40));
 const shift = (pts: TimedPoint[], dx: number, dy: number) => pts.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
@@ -61,7 +61,7 @@ test('a stroke at 45% length is too short', () => {
 });
 
 test('a whole character written small and offset grades ok in its own frame', () => {
-  const F = { scale: 0.5, tx: 300, ty: 200 };
+  const F = uniformFrame(0.5, 300, 200);
   const rand = mulberry32(3);
   R.strokes.forEach((s, i) => {
     const g = gradeStroke(R, i, mapStroke(F, writeStroke(s.median, rand), 'toUser'), F, true, {});

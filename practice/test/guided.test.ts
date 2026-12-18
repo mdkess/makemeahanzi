@@ -1,6 +1,6 @@
 import { prepareReference } from '../src/grader/reference';
 import { startGuided, gradeGuidedStroke, hintPath, characterNotes } from '../src/grader/index';
-import { mapStroke } from '../src/grader/frame';
+import { mapStroke, uniformFrame } from '../src/grader/frame';
 import { closestApproach, pointAt, resample } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
 import { writeStroke } from '../src/bench/synth';
@@ -56,7 +56,7 @@ test('a gap where 口 touches is at most close', () => {
 });
 
 test('the hint appears where the learner is writing, not at the template position', () => {
-  const F = { scale: 0.5, tx: 0, ty: 0 };
+  const F = uniformFrame(0.5, 0, 0);
   let state = startGuided(R);
   const rand = mulberry32(9);
   for (const i of [0, 1]) {
@@ -80,7 +80,7 @@ test('the hint shows itself after two misses at default strictness', () => {
 });
 
 test('character notes report small and drifting writing', () => {
-  const ids = characterNotes(R, { scale: 0.5, tx: 0, ty: 0 }).map((n) => n.id);
+  const ids = characterNotes(R, uniformFrame(0.5, 0, 0)).map((n) => n.id);
   expect(ids).toContain('small');
   expect(ids).toContain('drift');
 });

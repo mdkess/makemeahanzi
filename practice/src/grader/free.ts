@@ -1,6 +1,6 @@
 // Free mode: the learner writes the whole character, then everything is graded at once.
 import { feedback, finish } from './checks';
-import { bboxFrame, fitFrame, mapStroke } from './frame';
+import { bboxFrame, fitFrame, IDENTITY, mapStroke } from './frame';
 import { meanAligned } from './geometry';
 import { gradeWithRelations } from './guided';
 import { hungarian } from './hungarian';
@@ -41,7 +41,7 @@ function assign(ref: Reference, strokes: TimedPoint[][], frame: Frame): (number 
 
 export function gradeFree(ref: Reference, strokes: TimedPoint[][], opts: GradeOptions): FreeResult {
   const drawn = strokes.filter((s) => s.length > 0);
-  let frame = drawn.length ? bboxFrame(ref.strokes.map((s) => s.median), drawn) : { scale: 1, tx: 0, ty: 0 };
+  let frame = drawn.length ? bboxFrame(ref.strokes.map((s) => s.median), drawn) : IDENTITY;
   let assignment = assign(ref, strokes, frame);
   // Pair each stroke the way round that fits best, so a reversed stroke doesn't skew the frame.
   const oriented = (u: number, r: number): Point[] => {

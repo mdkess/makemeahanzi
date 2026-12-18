@@ -1,6 +1,6 @@
 // Guided mode: the learner writes one expected stroke at a time. Pure functions over an immutable state.
 import { feedback, finish, gradeStroke } from './checks';
-import { fitFrame, IDENTITY, mapStroke } from './frame';
+import { fitFrame, frameScale, IDENTITY, mapStroke, uniformFrame } from './frame';
 import { meanAligned } from './geometry';
 import { checkRelations } from './relationCheck';
 import { thresholds } from './strictness';
@@ -37,11 +37,12 @@ function estimateFrame(ref: Reference, pairs: { ref: Point[]; user: Point[] }[],
   const only = pairs[0];
   if (!only || ref.strokes.find((s) => s.median === only.ref)!.length < PROVISIONAL_MIN_LENGTH) return previous;
   const f = fitFrame(pairs);
-  const scale = Math.min(Math.max(f.scale, PROVISIONAL_SCALE[0]), PROVISIONAL_SCALE[1]);
-  if (scale === f.scale) return f;
+  const fs = frameScale(f);
+  const scale = Math.min(Math.max(fs, PROVISIONAL_SCALE[0]), PROVISIONAL_SCALE[1]);
+  if (scale === fs) return f;
   // Clamp the scale while keeping the stroke's center where the learner put it.
   const c = { x: only.ref.reduce((s, q) => s + q.x, 0) / only.ref.length, y: only.ref.reduce((s, q) => s + q.y, 0) / only.ref.length };
-  return { scale, tx: f.tx + (f.scale - scale) * c.x, ty: f.ty + (f.scale - scale) * c.y };
+  return uniformFrame(scale, f.tx + (fs - scale) * c.x, f.ty + (fs - scale) * c.y);
 }
 
 export function startGuided(ref: Reference): GuidedState {
@@ -57,7 +58,7 @@ export function gradeWithRelations(
 ): StrokeGrade {
   const own = gradeStroke(ref, k, stroke, frame, frameTrusted, opts);
   const withMine = userByRef.map((s, i) => (i === k ? stroke : s));
-  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, frame.scale);
+  const rel = checkRelations(ref, k, withMine, opts.inkHalfWidth ?? INK_HALF_WIDTH, opts.strictness, frameScale(frame));
   return finish(k, [...own.checks, ...rel]);
 }
 

@@ -5,7 +5,7 @@ export { gradeStroke } from './checks';
 export { checkRelations } from './relationCheck';
 export { startGuided, gradeGuidedStroke, hintPath, INK_HALF_WIDTH, type GuidedState, type GuidedResult } from './guided';
 export { characterNotes } from './notes';
-export { fitFrame, toRef, toUser, mapStroke, IDENTITY } from './frame';
+export { fitFrame, toRef, toUser, mapStroke, IDENTITY, uniformFrame, frameScale } from './frame';
 export { thresholds, DEFAULT_STRICTNESS } from './strictness';
 export { text, PRIORITY } from './messages';
 export { gradeFree, type FreeResult } from './free';
