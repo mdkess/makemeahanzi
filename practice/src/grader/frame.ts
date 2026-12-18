@@ -67,10 +67,10 @@ const REWEIGHT_ROUNDS = 3, POLISH_STEPS = 20, RESIDUAL_SCALE = 50;
  * (rotation, axis ratio, shear). Never returns a singular matrix: degenerate input falls back to the uniform fit.
  */
 export function fitAffine(pairs: { ref: Point[]; user: Point[] }[]): Frame {
-  const groups: { rs: Point[]; us: Point[]; line: Point[] }[] = [];
+  const groups: { rs: Point[]; us: Point[]; line: Point[]; ends: Point[] }[] = [];
   for (const { ref, user } of pairs) {
     if (ref.length === 0 || user.length === 0) continue;
-    groups.push({ rs: resample(ref, FIT_POINTS), us: resample(user, FIT_POINTS), line: resample(user, FIT_POINTS * 4) });
+    groups.push({ rs: resample(ref, FIT_POINTS), us: resample(user, FIT_POINTS), line: resample(user, FIT_POINTS * 4), ends: resample(user, FIT_POINTS) });
   }
   if (groups.length === 0) return IDENTITY;
   const fallback = () => fitFrame(pairs);
@@ -139,11 +139,12 @@ export function fitAffine(pairs: { ref: Point[]; user: Point[] }[]): Frame {
   const cos = Math.cos(theta), sin = Math.sin(theta);
   const q = shear * ns;
   const a = cos * np, b = cos * q - sin * ns, c = sin * np, d = sin * q + cos * ns;
-  // Refit translation with the clamped matrix: weighted centroid of user minus matrix times centroid of ref.
+  // Refit translation with the clamped matrix: weighted centroid of the user's points (spaced by length, as
+  // first drawn, not as the polish moved them) minus the matrix times the centroid of ref.
   let sw = 0, rx = 0, ry = 0, ux = 0, uy = 0;
-  groups.forEach(({ rs, us }, g) => rs.forEach((r, i) => {
+  groups.forEach(({ rs, ends }, g) => rs.forEach((r, i) => {
     const w = weights[g]!;
-    sw += w; rx += w * r.x; ry += w * r.y; ux += w * us[i]!.x; uy += w * us[i]!.y;
+    sw += w; rx += w * r.x; ry += w * r.y; ux += w * ends[i]!.x; uy += w * ends[i]!.y;
   }));
   rx /= sw; ry /= sw; ux /= sw; uy /= sw;
   return { a, b, c, d, tx: ux - a * rx - b * ry, ty: uy - c * rx - d * ry };

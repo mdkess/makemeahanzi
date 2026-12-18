@@ -1,7 +1,10 @@
-import { fitFrame, toRef, toUser, mapStroke, uniformFrame, frameScale } from '../src/grader/frame';
+import { fitAffine, fitFrame, toRef, toUser, mapStroke, uniformFrame, frameScale } from '../src/grader/frame';
 import type { Frame } from '../src/grader/types';
 import { thresholds } from '../src/grader/strictness';
 import { text } from '../src/grader/messages';
+import { resample } from '../src/grader/geometry';
+import { prepareReference } from '../src/grader/reference';
+import { loadRaw } from './helpers';
 
 test('fitFrame recovers a uniform scale and translation', () => {
   const f = uniformFrame(0.5, 100, 40);
@@ -47,18 +50,15 @@ test('frameScale is the square root of the area scale', () => {
   expect(frameScale({ a: 0.5, b: 0, c: 0, d: 2, tx: 0, ty: 0 })).toBeCloseTo(1);
 });
 
-import { fitAffine } from '../src/grader/frame';
-import { prepareReference } from '../src/grader/reference';
-import { loadRaw } from './helpers';
-
 const DA = prepareReference(loadRaw('打'));
 const STRETCH: Frame = { a: 0.6, b: 0.12, c: 0, d: 1.5, tx: 40, ty: -20 };
-const near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(Math.max(3, 0.02 * Math.abs(want)));
+const rel = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(0.02 * Math.abs(want));
+const abs = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(3);
 
 test('fitAffine recovers a stretched, slanted frame', () => {
   const pairs = DA.strokes.map((s) => ({ ref: s.median, user: mapStroke(STRETCH, s.median, 'toUser') }));
   const got = fitAffine(pairs);
-  near(got.a, 0.6); near(got.b, 0.12); near(got.d, 1.5); near(got.tx, 40); near(got.ty, -20);
+  rel(got.a, 0.6); rel(got.b, 0.12); rel(got.d, 1.5); abs(got.tx, 40); abs(got.ty, -20);
 });
 
 test('one stroke far out of place hardly moves the fit', () => {
@@ -66,7 +66,11 @@ test('one stroke far out of place hardly moves the fit', () => {
     const user = mapStroke(STRETCH, s.median, 'toUser');
     return { ref: s.median, user: i === 3 ? user.map((p) => ({ ...p, x: p.x + 200 })) : user };
   });
-  expect(Math.abs(fitAffine(pairs).tx - 40)).toBeLessThan(15);
+  const got = fitAffine(pairs);
+  expect(Math.abs(got.tx - 40)).toBeLessThan(15);
+  expect(Math.abs(got.ty + 20)).toBeLessThan(15);
+  expect(Math.abs(got.a - 0.6)).toBeLessThan(0.1);
+  expect(Math.abs(got.d - 1.5)).toBeLessThan(0.2);
 });
 
 test('fitAffine never returns a singular matrix', () => {
@@ -75,5 +79,35 @@ test('fitAffine never returns a singular matrix', () => {
     const f = fitAffine([{ ref: line, user }]);
     expect(Math.abs(f.a * f.d - f.b * f.c)).toBeGreaterThan(1e-6);
     expect(Object.values(f).every(Number.isFinite)).toBe(true);
+  }
+});
+
+test('fitAffine clamps rotation, shear and axis ratio, then refits the translation', () => {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const cases: { name: string; m: Omit<Frame, 'tx' | 'ty'> }[] = [
+    { name: 'rotation 25°', m: { a: Math.cos(rad(25)), b: -Math.sin(rad(25)), c: Math.sin(rad(25)), d: Math.cos(rad(25)) } },
+    { name: 'shear 0.6', m: { a: 1, b: 0.6, c: 0, d: 1 } },
+    { name: 'axis ratio 9', m: { a: 3, b: 0, c: 0, d: 1 / 3 } },
+  ];
+  const ref = DA.strokes.flatMap((s) => s.median);
+  for (const { name, m } of cases) {
+    const f: Frame = { ...m, tx: 90, ty: -40 };
+    const got = fitAffine([{ ref, user: mapStroke(f, ref, 'toUser') }]);
+    const p = Math.hypot(got.a, got.c), s = (got.a * got.d - got.b * got.c) / p;
+    const theta = Math.atan2(got.c, got.a), shear = ((got.a * got.b + got.c * got.d) / p) / s, ratio = p / s;
+    expect(Math.abs(theta), name).toBeLessThanOrEqual(rad(12) + 1e-9);
+    expect(Math.abs(shear), name).toBeLessThanOrEqual(0.35 + 1e-9);
+    expect(Math.sqrt(ratio), name).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    expect(Math.sqrt(ratio), name).toBeLessThanOrEqual(2 + 1e-9);
+    // The offending quantity sits at its limit.
+    if (name === 'rotation 25°') expect(theta).toBeCloseTo(rad(12), 6);
+    if (name === 'shear 0.6') expect(shear).toBeCloseTo(0.35, 6);
+    if (name === 'axis ratio 9') expect(ratio).toBeCloseTo(4, 6);
+    // Translation refitted: the mapped reference centroid is the learner centroid.
+    const rs = resample(ref, 16), us = resample(mapStroke(f, ref, "toUser"), 16);
+    const mean = (pts: { x: number; y: number }[]) => ({ x: pts.reduce((t, q) => t + q.x, 0) / pts.length, y: pts.reduce((t, q) => t + q.y, 0) / pts.length });
+    const mapped = mean(rs.map((q) => toUser(got, q))), want = mean(us);
+    expect(Math.abs(mapped.x - want.x), name).toBeLessThan(1);
+    expect(Math.abs(mapped.y - want.y), name).toBeLessThan(1);
   }
 });

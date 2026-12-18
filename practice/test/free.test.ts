@@ -4,7 +4,7 @@ import { gradeFree } from '../src/grader/free';
 import { frameScale, mapStroke, uniformFrame } from '../src/grader/frame';
 import { closestApproach, pointAt } from '../src/grader/geometry';
 import { mulberry32 } from '../src/bench/rng';
-import { writeStroke } from '../src/bench/synth';
+import { NO_VARIATION, writeStroke, writeVaried } from '../src/bench/synth';
 import type { TimedPoint } from '../src/grader/types';
 import { loadRaw } from './helpers';
 
@@ -68,8 +68,6 @@ test('review fix 3: one reversed stroke does not skew the frame for the others',
   expect(res.grades[1]?.checks.find((c) => c.check === 'direction')?.severity).toBe('wrong');
   for (const u of [0, 2, 3, 4]) expect(res.grades[u]?.severity, `stroke ${u + 1}`).not.toBe('wrong');
 });
-
-import { NO_VARIATION, writeVaried } from '../src/bench/synth';
 
 test('a character written small in a corner, tall and narrow, slanted and turned 8° reads', () => {
   const rand = mulberry32(7);
